@@ -68,6 +68,7 @@ words = [
     "oxalica",
     "pfd",
     "pkgs",
+    "pkts",
     "pollfd",
     "pthread",
     "rcv",

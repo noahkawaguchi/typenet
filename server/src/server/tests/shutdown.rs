@@ -121,6 +121,32 @@ fn exits_once_connections_finish_closing() -> TraceableResult {
 }
 
 #[test]
+fn syn_rcv_conn_is_aborted_and_loop_exits_without_draining() -> TraceableResult {
+    // The only poll is a shutdown signal. Aborting the SYN-RECEIVED connection leaves nothing to
+    // drain, so the RST-ACK should still be written before the loop exits immediately, without
+    // polling again or waiting out the (very long) grace period.
+
+    let poll = MockPoll::with_results([Err(io::ErrorKind::Interrupted.into())]);
+    let mut device = MockDevice::with_read_results([])?;
+
+    run_test_server(
+        TcpConnections::default().with_syn_rcv(),
+        &mut device,
+        |_, _, _| poll.next(),
+        || true,
+        ONE_YEAR_GRACE_PERIOD,
+    )?;
+
+    let [write] = device.write_history() else {
+        return Err("expected exactly one write".into());
+    };
+
+    assert_eq!(TcpSegment::decode_test_pkt(write)?, TcpSegment::SERVER_RST_ACK_ABORTING_SYN_RCV);
+
+    Ok(())
+}
+
+#[test]
 fn woken_without_any_interrupt_still_reacts_to_shutdown() -> TraceableResult {
     // Simulates a worker thread that never receives the shutdown signal's `EINTR` directly, as
     // would happen for every worker except whichever one the kernel happens to deliver it to.

@@ -210,24 +210,34 @@ where
 
             ShutdownOutcome::BeganDraining { to_send } => {
                 self.logger
-                    .server_info("shutdown signal received, closing established connections...")?;
+                    .server_info("shutdown signal received, closing connections...")?;
 
-                for pkt in to_send {
-                    self.send_pkt(&pkt)?;
-                    self.logger.non_reply_transmission(&pkt, false)?;
-                }
+                self.send_shutdown_pkts(to_send)?;
 
                 false
             }
 
-            ShutdownOutcome::NoConnections => {
+            ShutdownOutcome::NothingToDrain { to_send } => {
                 self.logger.server_info(
-                    "shutdown signal received with no established connections, exiting",
+                    "shutdown signal received with no connections to drain, exiting",
                 )?;
+
+                self.send_shutdown_pkts(to_send)?;
 
                 true
             }
         })
+    }
+
+    /// Sends and logs each packet in `to_send`, none of which are replies to incoming packets or
+    /// retransmissions.
+    fn send_shutdown_pkts(&mut self, to_send: Vec<Ipv4Packet<Out>>) -> TraceableResult {
+        for pkt in to_send {
+            self.send_pkt(&pkt)?;
+            self.logger.non_reply_transmission(&pkt, false)?;
+        }
+
+        Ok(())
     }
 
     /// Writes the protocol-specific header and payload of `outgoing` into the write buffer,
