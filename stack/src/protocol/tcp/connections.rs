@@ -221,29 +221,47 @@ impl TcpConnections {
         retransmissions
     }
 
-    /// Issues the RFC 9293 "CLOSE" call (Section 3.10.4) on everything, returning a FIN-ACK reply
-    /// for each connection that needs one. Per state:
+    /// Tears down all connections, returning a reply for each connection that needs one. Issues the
+    /// RFC 9293 "CLOSE" call (Section 3.10.4) where a graceful close is meaningful, and the "ABORT"
+    /// call (Section 3.10.5) otherwise. Per state:
     ///
-    /// - LISTEN: stops accepting new connections on every port, so any later SYN is refused.
-    /// - ESTABLISHED: initiates active close, transitioning to FIN-WAIT-1.
+    /// - LISTEN: CLOSE, which stops accepting new connections on every port, so any later SYN is
+    ///   refused.
+    /// - SYN-RECEIVED: ABORT, which sends an RST and removes the connection. The application has
+    ///   never seen a connection in this state, so a graceful close would have nothing to protect.
+    ///   The RST also carries an ACK so that a peer still in SYN-SENT (if our SYN-ACK was lost) can
+    ///   validate it, unlike the bare RST the RFC specifies for ABORT.
+    /// - ESTABLISHED: CLOSE, which initiates active close, transitioning to FIN-WAIT-1.
     /// - CLOSE-WAIT: nothing to do here, since our FIN already follows once the send buffer drains.
     /// - FIN-WAIT-1, FIN-WAIT-2, CLOSING, and LAST-ACK: already closing, so nothing to do.
-    /// - SYN-RECEIVED: currently untouched, although the RFC calls for sending a FIN and entering
-    ///   FIN-WAIT-1.
     pub(crate) fn close_all(&mut self) -> Vec<TcpSegment<Out>> {
         let now = Instant::now();
 
         self.listen_ports = TcpListenPorts::Ports(HashSet::new());
 
         self.table
-            // Extract only established connections first as an optimization to avoid reinsertions
-            // for connections that don't need to change. The real source of truth is the `match` in
-            // the `filter_map`.
-            .extract_if(|_, conn| matches!(conn.tcp_state, TcpState::Established(_)))
+            // Extract only connections that change first as an optimization to avoid reinsertions
+            // for the rest. The real source of truth is the `match` in the `filter_map`.
+            .extract_if(|_, conn| {
+                matches!(conn.tcp_state, TcpState::SynReceived(_) | TcpState::Established(_))
+            })
             .collect::<Vec<_>>()
             .into_iter()
             .filter_map(|(key, ConnState { tcp_state, mut data })| {
-                let (maybe_seg, next_state) = match tcp_state {
+                let (maybe_seg, maybe_next_state) = match tcp_state {
+                    TcpState::SynReceived(_) => (
+                        Some(TcpSegment::from_key_and_info(
+                            key,
+                            SendInfo {
+                                seq_num: data.snd_nxt,
+                                ack_num: data.rcv_nxt,
+                                flags: TcpFlags::RstAck,
+                                payload: None,
+                            },
+                        )),
+                        None,
+                    ),
+
                     TcpState::Established(established) => {
                         let send_info = SendInfo {
                             seq_num: data.snd_nxt,
@@ -258,15 +276,17 @@ impl TcpConnections {
 
                         (
                             Some(TcpSegment::from_key_and_info(key, send_info)),
-                            TcpState::FinWait1(established.close()),
+                            Some(TcpState::FinWait1(established.close())),
                         )
                     }
 
-                    other_state => (None, other_state),
+                    other_state => (None, Some(other_state)),
                 };
 
-                self.table
-                    .insert(key, ConnState { tcp_state: next_state, data });
+                if let Some(next_state) = maybe_next_state {
+                    self.table
+                        .insert(key, ConnState { tcp_state: next_state, data });
+                }
 
                 maybe_seg
             })
