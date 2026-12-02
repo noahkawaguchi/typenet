@@ -136,6 +136,15 @@ impl TcpSegment<Out> {
         ..SERVER_REPLY
     };
 
+    /// The server's RST-ACK aborting the standard SYN-RECEIVED connection using the module's
+    /// standard test consts.
+    pub const SERVER_RST_ACK_ABORTING_SYN_RCV: Self = Self {
+        seq_num: SERVER_ISN.const_add(SYN_BYTE_OUT),
+        ack_num: CLIENT_ISN.const_add(SYN_BYTE_IN),
+        flags: TcpFlags::RstAck,
+        ..SERVER_REPLY
+    };
+
     /// The server's FIN-ACK reply when actively initiating close right after the handshake for
     /// the standard connection using the module's test consts.
     pub const SERVER_FIN_ACK_INITIATING_CLOSE: Self = Self {

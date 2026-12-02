@@ -28,9 +28,9 @@ pub enum ShutdownOutcome {
     /// closing.
     BeganDraining { to_send: Vec<Ipv4Packet<'static, Out>> },
 
-    /// This was the first call to result in active close, but no connection needed to finish
-    /// closing.
-    NoConnections,
+    /// This was the first call to result in active close, and no connection needed to finish
+    /// closing, but some may have been aborted with segments that still need to be sent.
+    NothingToDrain { to_send: Vec<Ipv4Packet<'static, Out>> },
 }
 
 /// Owns all protocol state (currently just TCP connections) and decision logic, independent of any
@@ -110,7 +110,7 @@ impl<A: Application> Engine<A> {
     }
 
     /// Decides how to react to a shutdown signal at time `now`. If not already draining, initiates
-    /// active close of all established connections.
+    /// active close of all established connections and aborts all connections still mid-handshake.
     ///
     /// # Errors
     ///
@@ -130,7 +130,7 @@ impl<A: Application> Engine<A> {
                 self.shutdown_deadline = Some(now.try_add(self.shutdown_grace_period)?);
                 ShutdownOutcome::BeganDraining { to_send }
             } else {
-                ShutdownOutcome::NoConnections
+                ShutdownOutcome::NothingToDrain { to_send }
             }
         })
     }
@@ -267,10 +267,28 @@ mod tests {
         use {super::*, pretty_assertions::assert_eq};
 
         #[test]
-        fn no_connections_reports_no_connections_and_does_not_set_deadline() -> TraceableResult {
+        fn no_connections_reports_nothing_to_drain_and_does_not_set_deadline() -> TraceableResult {
             let mut engine = test_engine(TcpConnections::default());
 
-            assert_eq!(engine.handle_shutdown(Instant::now())?, ShutdownOutcome::NoConnections);
+            assert_eq!(
+                engine.handle_shutdown(Instant::now())?,
+                ShutdownOutcome::NothingToDrain { to_send: Vec::new() }
+            );
+            assert!(engine.shutdown_deadline.is_none());
+
+            Ok(())
+        }
+
+        #[test]
+        fn syn_rcv_conn_is_aborted_without_draining_or_setting_deadline() -> TraceableResult {
+            let mut engine = test_engine(TcpConnections::default().with_syn_rcv());
+
+            assert_eq!(
+                engine.handle_shutdown(Instant::now())?,
+                ShutdownOutcome::NothingToDrain {
+                    to_send: vec![TcpSegment::SERVER_RST_ACK_ABORTING_SYN_RCV.try_into()?]
+                }
+            );
             assert!(engine.shutdown_deadline.is_none());
 
             Ok(())

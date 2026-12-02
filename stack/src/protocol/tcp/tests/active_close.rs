@@ -6,10 +6,11 @@ fn close_call_in_established_sends_fin_ack_and_transitions_to_fin_wait_1() -> Tr
     let mut connections = TcpConnections::default().after_handshake();
     let mut cloned_state = connections.try_get()?.clone();
 
-    let mut replies = connections.close_all();
-    let reply = replies.pop().ok_or("expected one reply")?;
+    let [reply] = connections
+        .close_all()
+        .try_into()
+        .map_err(|_| "expected exactly one reply")?;
 
-    assert!(replies.is_empty(), "expected exactly one reply");
     assert_eq!(
         reply,
         TcpSegment {
@@ -27,6 +28,32 @@ fn close_call_in_established_sends_fin_ack_and_transitions_to_fin_wait_1() -> Tr
         TcpState::FinWait1(SyncedState::test_new(WINDOW_AFTER_HANDSHAKE, FinWait1));
     cloned_state.data.snd_nxt += FIN_BYTE_OUT;
     assert_eq!(connections.try_get()?, &cloned_state, "FIN consumes one sequence number");
+
+    Ok(())
+}
+
+#[test]
+fn syn_rcv_conn_gets_abort_call_not_close_call() -> TraceableResult {
+    // snd_nxt=SERVER_ISN+1, rcv_nxt=CLIENT_ISN+1
+    let mut connections = TcpConnections::default().with_syn_rcv();
+
+    let [reply] = connections
+        .close_all()
+        .try_into()
+        .map_err(|_| "expected exactly one reply")?;
+
+    // ACK set so that a peer still in SYN-SENT (our SYN-ACK was lost) can validate the RST
+    assert_eq!(
+        reply,
+        TcpSegment {
+            seq_num: SERVER_ISN + SYN_BYTE_OUT,
+            ack_num: CLIENT_ISN + SYN_BYTE_IN,
+            flags: TcpFlags::RstAck,
+            ..SERVER_REPLY
+        }
+    );
+
+    assert_matches!(connections.try_get(), Err(_), "connection should be removed after abort");
 
     Ok(())
 }

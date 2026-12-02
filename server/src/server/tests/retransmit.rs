@@ -3,20 +3,25 @@ use {super::*, pretty_assertions::assert_eq};
 #[test]
 fn due_retransmission_is_sent_as_real_io() -> TraceableResult {
     // Zero RTO means the pending SYN-ACK is due the instant it's seeded, so the very first timeout
-    // should trigger a real resend. The second poll call is a shutdown signal, and since a
-    // SYN-RECEIVED connection isn't mid-close, it exits immediately without writing anything more.
+    // should trigger a real resend. The second, unrelated poll error is just to end the loop
+    // without going through shutdown handling that would abort the SYN-RECEIVED connection and
+    // write an RST-ACK.
 
-    let poll =
-        MockPoll::with_results([Ok(PollOutcome::Timeout), Err(io::ErrorKind::Interrupted.into())]);
+    const MESSAGE: &str = "boom from poll, unrelated to the retransmission";
+
+    let poll = MockPoll::with_results([Ok(PollOutcome::Timeout), Err(io::Error::other(MESSAGE))]);
     let mut device = MockDevice::with_read_results([])?;
 
-    run_test_server(
-        TcpConnections::test_new(Duration::ZERO, 5).with_syn_rcv(),
-        &mut device,
-        |_, _, _| poll.next(),
-        || true,
-        ONE_YEAR_GRACE_PERIOD,
-    )?;
+    assert_matches!(
+        run_test_server(
+            TcpConnections::test_new(Duration::ZERO, 5).with_syn_rcv(),
+            &mut device,
+            |_, _, _| poll.next(),
+            || false,
+            ONE_YEAR_GRACE_PERIOD,
+        ),
+        Err(e) if e.to_string().contains(MESSAGE)
+    );
 
     let [write] = device.write_history() else { return Err("expected exactly one write".into()) };
 
@@ -29,22 +34,28 @@ fn due_retransmission_is_sent_as_real_io() -> TraceableResult {
 fn retransmission_does_not_drop_the_connection() -> TraceableResult {
     // Max retries of 5 comfortably covers two retransmissions, so if the connection survives the
     // first retransmit, the second due poll should trigger another one instead of finding the
-    // connection already gone.
+    // connection already gone. The final, unrelated poll error is just to end the loop without
+    // going through shutdown handling that would abort the connection and write an RST-ACK.
+
+    const MESSAGE: &str = "boom from poll, unrelated to the retransmissions";
 
     let poll = MockPoll::with_results([
         Ok(PollOutcome::Timeout),
         Ok(PollOutcome::Timeout),
-        Err(io::ErrorKind::Interrupted.into()),
+        Err(io::Error::other(MESSAGE)),
     ]);
     let mut device = MockDevice::with_read_results([])?;
 
-    run_test_server(
-        TcpConnections::test_new(Duration::ZERO, 5).with_syn_rcv(),
-        &mut device,
-        |_, _, _| poll.next(),
-        || true,
-        ONE_YEAR_GRACE_PERIOD,
-    )?;
+    assert_matches!(
+        run_test_server(
+            TcpConnections::test_new(Duration::ZERO, 5).with_syn_rcv(),
+            &mut device,
+            |_, _, _| poll.next(),
+            || false,
+            ONE_YEAR_GRACE_PERIOD,
+        ),
+        Err(e) if e.to_string().contains(MESSAGE)
+    );
 
     let [first, second] = device.write_history() else {
         return Err(
