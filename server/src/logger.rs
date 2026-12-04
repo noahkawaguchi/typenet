@@ -65,6 +65,12 @@ impl fmt::Display for TimestampCalculator {
         let secs = elapsed.as_secs();
         let (mins, sub_min_secs) = (secs / 60, secs % 60);
         let (hrs, sub_hr_mins) = (mins / 60, mins % 60);
+
+        // Note: Millisecond precision is the highest meaningful precision level unless reading the
+        // clock is moved outside the logger. Since the `Instant` is recorded at the time of
+        // formatting rather than the exact time of the event, its value is approximate. At
+        // millisecond precision, this is acceptable because the difference usually rounds to zero,
+        // and TCP timers like RTO use milliseconds anyway.
         write!(f, "{hrs:02}:{sub_hr_mins:02}:{sub_min_secs:02}.{:03}", elapsed.subsec_millis())
     }
 }
