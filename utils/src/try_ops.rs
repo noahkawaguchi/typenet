@@ -33,7 +33,7 @@ macro_rules! impl_try_add_self {
     };
 }
 
-impl_try_add_self!(usize, u16);
+impl_try_add_self!(usize, u16, i64);
 
 impl TryAdd<Duration> for Instant {
     fn try_add(self, rhs: Duration) -> TraceableResult<Self> {

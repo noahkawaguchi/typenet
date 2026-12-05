@@ -1,9 +1,10 @@
 use {
+    crate::sys::time::LocalClock,
     std::{
         fmt::{self, Write as _},
         io::{self, Write as _},
         str::FromStr,
-        time::Instant,
+        time::Duration,
     },
     typenet_stack::{
         direction::{Direction, Out},
@@ -56,22 +57,21 @@ impl From<LogLevel> for u8 {
     fn from(value: LogLevel) -> Self { value as Self }
 }
 
-/// Wrapper struct for displaying the time elapsed since the inner `Instant`.
-struct TimestampCalculator(Instant);
+/// Wrapper struct for displaying a time of day (the duration since midnight).
+struct TimeOfDay(Duration);
 
-impl fmt::Display for TimestampCalculator {
+impl fmt::Display for TimeOfDay {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let elapsed = Instant::now().saturating_duration_since(self.0);
-        let secs = elapsed.as_secs();
+        let secs = self.0.as_secs();
         let (mins, sub_min_secs) = (secs / 60, secs % 60);
         let (hrs, sub_hr_mins) = (mins / 60, mins % 60);
 
         // Note: Millisecond precision is the highest meaningful precision level unless reading the
-        // clock is moved outside the logger. Since the `Instant` is recorded at the time of
-        // formatting rather than the exact time of the event, its value is approximate. At
-        // millisecond precision, this is acceptable because the difference usually rounds to zero,
-        // and TCP timers like RTO use milliseconds anyway.
-        write!(f, "{hrs:02}:{sub_hr_mins:02}:{sub_min_secs:02}.{:03}", elapsed.subsec_millis())
+        // clock is moved outside the logger. Since the clock is read at the time of logging rather
+        // than the exact time of the event, its value is approximate. At millisecond precision,
+        // this is acceptable because the difference usually rounds to zero, and TCP timers like
+        // RTO use milliseconds anyway.
+        write!(f, "{hrs:02}:{sub_hr_mins:02}:{sub_min_secs:02}.{:03}", self.0.subsec_millis())
     }
 }
 
@@ -79,9 +79,8 @@ pub(crate) struct Logger {
     /// The level of output for logging.
     level: LogLevel,
 
-    /// The logger's birth `Instant` wrapped in a struct that calculates the timestamp offset when
-    /// displayed.
-    time_calc: TimestampCalculator,
+    /// The clock for timestamping log records with the local time of day.
+    clock: LocalClock,
 
     /// Identifies which worker thread this logger belongs to.
     worker_id: usize,
@@ -101,9 +100,12 @@ impl Drop for Logger {
 }
 
 impl Logger {
-    pub(crate) const fn new(level: LogLevel, birth: Instant, worker_id: usize) -> Self {
-        Self { level, time_calc: TimestampCalculator(birth), worker_id, buf: String::new() }
+    pub(crate) const fn new(level: LogLevel, clock: LocalClock, worker_id: usize) -> Self {
+        Self { level, clock, worker_id, buf: String::new() }
     }
+
+    /// Reads the current local time of day for display.
+    fn now(&self) -> TraceableResult<TimeOfDay> { self.clock.time_of_day().map(TimeOfDay) }
 
     /// Writes and clears any output buffered since the last call to `flush` in a single locked
     /// write so it can't be interleaved with another worker thread's output.
@@ -122,7 +124,7 @@ impl Logger {
     /// buffer.
     pub(crate) fn server_info(&mut self, msg: impl fmt::Display) -> TraceableResult {
         if self.level >= LogLevel::ServerInfo {
-            writeln!(self.buf, "[w{} {}] {msg}", self.worker_id, self.time_calc)?;
+            writeln!(self.buf, "[w{} {}] {msg}", self.worker_id, self.now()?)?;
             self.flush()?;
         }
 
@@ -183,7 +185,7 @@ impl Logger {
     /// Buffers a log of an error handling a packet if the log level allows.
     pub(crate) fn pkt_err(&mut self, msg: impl fmt::Display) -> TraceableResult {
         if self.level >= LogLevel::PktDetails {
-            writeln!(self.buf, "[w{} {}] {msg}", self.worker_id, self.time_calc)?;
+            writeln!(self.buf, "[w{} {}] {msg}", self.worker_id, self.now()?)?;
         }
 
         Ok(())
@@ -205,7 +207,7 @@ impl Logger {
             LogLevel::Silent | LogLevel::ServerInfo => {}
             LogLevel::PktQuiet => self.buf.push('↓'),
             LogLevel::PktDetails | LogLevel::PktFull => {
-                writeln!(self.buf, "[w{} {}] packet received", self.worker_id, self.time_calc)?;
+                writeln!(self.buf, "[w{} {}] packet received", self.worker_id, self.now()?)?;
             }
         }
 
@@ -222,7 +224,7 @@ impl Logger {
                 self.buf,
                 "[w{} {}] packet sent{}",
                 self.worker_id,
-                self.time_calc,
+                self.now()?,
                 if retransmission { " (retransmission)" } else { "" }
             )?,
         }
@@ -239,5 +241,30 @@ impl Logger {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use {super::*, pretty_assertions::assert_eq};
+
+    #[test]
+    fn displays_midnight_as_all_zeros() {
+        assert_eq!(TimeOfDay(Duration::ZERO).to_string(), "00:00:00.000");
+    }
+
+    #[test]
+    fn zero_pads_each_component() {
+        assert_eq!(TimeOfDay(Duration::new(3725, 7_000_000)).to_string(), "01:02:05.007");
+    }
+
+    #[test]
+    fn truncates_sub_millisecond_precision_instead_of_rounding() {
+        assert_eq!(TimeOfDay(Duration::new(59, 999_999_999)).to_string(), "00:00:59.999");
+    }
+
+    #[test]
+    fn displays_last_millisecond_before_midnight() {
+        assert_eq!(TimeOfDay(Duration::new(86_399, 999_000_000)).to_string(), "23:59:59.999");
     }
 }

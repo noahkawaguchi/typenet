@@ -7,6 +7,7 @@ pub mod server;
 
 pub mod sys {
     pub mod poll;
+    pub mod time;
     pub mod tun;
     pub use shutdown_signal::ShutdownSignal;
 

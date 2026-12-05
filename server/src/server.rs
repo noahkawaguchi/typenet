@@ -1,5 +1,10 @@
 use {
-    crate::{application::ServerApp, config::Config, logger::Logger, sys::poll::PollOutcome},
+    crate::{
+        application::ServerApp,
+        config::Config,
+        logger::Logger,
+        sys::{poll::PollOutcome, time::LocalClock},
+    },
     std::{
         io::{self, Read, Write},
         os::fd::AsFd,
@@ -21,7 +26,7 @@ use {
 /// and `shutdown_check` returns `true`, actively closes all established TCP connections and waits
 /// up to `config.grace_period` for them to finish before returning.
 ///
-/// Maintains its own logger identified by `worker_id` with timestamps relative to `birth`.
+/// Maintains its own logger identified by `worker_id` with timestamps read from `clock`.
 ///
 /// # Errors
 ///
@@ -32,7 +37,7 @@ pub fn run<D, P, S>(
     poll_readable: P,
     shutdown_check: S,
     config: &Config,
-    birth: Instant,
+    clock: LocalClock,
     worker_id: usize,
 ) -> TraceableResult
 where
@@ -40,7 +45,7 @@ where
     P: Fn(&D, Option<Duration>, bool) -> io::Result<PollOutcome>,
     S: Fn() -> bool,
 {
-    let mut logger = Logger::new(config.log_level, birth, worker_id);
+    let mut logger = Logger::new(config.log_level, clock, worker_id);
 
     logger.server_info(format_args!(
         "waiting for packets on TUN device {} (Ctrl+C to stop)",
@@ -291,7 +296,7 @@ mod tests {
         Server {
             write_buf: [0u8; ETHERNET_MTU],
             engine: Engine::test_new(ServerApp::Echo, tcp_connections, shutdown_grace_period),
-            logger: Logger::new(LogLevel::Silent, Instant::now(), 0),
+            logger: Logger::new(LogLevel::Silent, LocalClock::new()?, 0),
             device,
             poll_readable,
             shutdown_check,
