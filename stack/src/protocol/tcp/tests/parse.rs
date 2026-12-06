@@ -30,6 +30,39 @@ fn correct_for_valid_segment() -> TraceableResult {
 }
 
 #[test]
+fn ignores_options() -> TraceableResult {
+    #[rustfmt::skip]
+        const DATA: [u8; 37] = [
+            0x04, 0xD2,                          // Source port: 1234
+            0x00, 0x50,                          // Dest port: 80
+            0x00, 0x00, 0x00, 0x01,              // Sequence number: 1
+            0x00, 0x00, 0x00, 0x02,              // Ack number: 2
+            0x80, 0x10,                          // Data offset: 8 (32 bytes), Flags: ACK
+            0x72, 0x10,                          // Window size: 29,200
+            0x5F, 0x02,                          // Checksum (valid for this segment and IP pair)
+            0x00, 0x00,                          // Urgent pointer
+            0x01, 0x01,                          // Options: NOP, NOP
+            0x08, 0x0A,                          // Options: Timestamps (kind 8, length 10)
+            0x00, 0x00, 0x12, 0x34,              // Timestamp value
+            0x00, 0x00, 0x56, 0x78,              // Timestamp echo reply
+            0x48, 0x65, 0x6C, 0x6C, 0x6F,        // Payload: "Hello"
+        ];
+
+    let seg = TcpSegment::parse(&DATA, IP_PAIR_IN)?;
+
+    assert_eq!(seg.src_port, Port::comptime_new::<1234>());
+    assert_eq!(seg.dst_port, Port::comptime_new::<80>());
+    assert_eq!(seg.seq_num, SeqPoint::new(1));
+    assert_eq!(seg.ack_num, SeqPoint::new(2));
+    assert_eq!(seg.offset_bytes, 32);
+    assert_eq!(seg.flags, TcpFlags::Ack);
+    assert_eq!(seg.window, SeqOffset::new(29_200));
+    assert_eq!(seg.payload.as_ref().map(TcpPayload::as_bytes), Some("Hello".as_ref()));
+
+    Ok(())
+}
+
+#[test]
 fn fails_when_too_short() {
     const DATA: [u8; 4] = [0x04, 0xD2, 0x00, 0x50]; // Only 4 bytes
 

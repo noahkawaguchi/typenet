@@ -13,6 +13,7 @@ words = [
     "IHL",
     "ISN",
     "MTU",
+    "NOP",
     "NTP",
     "NUL",
     "POLLIN",

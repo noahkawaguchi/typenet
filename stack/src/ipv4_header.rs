@@ -18,6 +18,10 @@ const IPV4_HDR_MIN_LEN_U8: u8 = 20;
 /// The minimum number of bytes in an IPv4 header (no options) as a `usize`.
 const IPV4_HDR_MIN_LEN_USIZE: usize = IPV4_HDR_MIN_LEN_U8 as usize;
 
+/// The minimum valid value for the Internet Header Length field (the minimum IPv4 header length in
+/// 32-bit words).
+const MIN_IHL: u8 = IPV4_HDR_MIN_LEN_U8 / 4;
+
 /// A pair of source and destination IPv4 addresses for traffic flowing in direction `D`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(test, feature = "test-utils"), derive(Debug, PartialEq, Eq))]
@@ -96,9 +100,16 @@ impl<D: Direction> Ipv4Header<D> {
             version => return Err(format!("unexpected IP version {version}").into()),
         }
 
-        ensure(checksum::calculate(ip_hdr) == 0, || "invalid IPv4 header checksum")?;
+        let ihl = ip_hdr[0] & 0xF;
 
-        let ihl_bytes = usize::from(ip_hdr[0] & 0xF) * 4; // Convert 32-bit words to bytes
+        ensure(ihl >= MIN_IHL, || format!("IHL must be at least {MIN_IHL}, got {ihl}"))?;
+
+        // Checksum includes options even though this implementation doesn't do anything with them
+        let (cksum_data, payload) = data
+            .split_at_checked(usize::from(ihl) * 4) // Convert 32-bit words to bytes
+            .ok_or("IPv4 data shorter than its IHL")?;
+
+        ensure(checksum::calculate(cksum_data) == 0, || "invalid IPv4 header checksum")?;
 
         Ok((
             Self {
@@ -109,8 +120,7 @@ impl<D: Direction> Ipv4Header<D> {
                     Addr::new(ip_hdr[16], ip_hdr[17], ip_hdr[18], ip_hdr[19]),
                 ),
             },
-            data.get(ihl_bytes..)
-                .ok_or("IPv4 data shorter than its IHL")?,
+            payload,
         ))
     }
 
@@ -138,7 +148,7 @@ impl<D: Direction> Ipv4Header<D> {
     /// Incoming is for tests only. Only outgoing should be exposed in production code.
     fn inner_write_into(&self, buf: &mut [u8; ETHERNET_MTU]) {
         // IP header (no options, 20 bytes)
-        buf[0] = 0x40 | (IPV4_HDR_MIN_LEN_U8 / 4); // Version 4, IHL 5 (20 bytes)
+        buf[0] = 0x40 | MIN_IHL; // Version 4, IHL 5 (20 bytes)
         buf[1] = 0x00; // DSCP/ECN
         buf[2..4].copy_from_slice(&self.total_len.to_be_bytes()); // Total length
         buf[4..6].copy_from_slice(&[0x00, 0x00]); // Identification
@@ -237,6 +247,30 @@ mod tests {
     }
 
     #[test]
+    fn ignores_options_when_parsing() -> TraceableResult {
+        #[rustfmt::skip]
+        const DATA: [u8; 28] = [
+            0x46, 0x00, 0x00, 0x1C,  // Version 4, IHL 6, TOS 0, Total Length 28
+            0x1C, 0x46, 0x40, 0x00,  // ID, Flags, Fragment Offset
+            0x40, 0x06, 0x11, 0x69,  // TTL 64, Protocol 6 (TCP), Checksum
+            192, 168, 1, 100,        // Source IP: 192.168.1.100
+            172, 16, 10, 12,         // Dest IP: 172.16.10.12
+            0x94, 0x04, 0x00, 0x00,  // Option: Router Alert
+            0xDE, 0xAD, 0xBE, 0xEF,  // Payload
+        ];
+
+        let (hdr, payload) = Ipv4Header::parse(&DATA)?;
+
+        assert_eq!(hdr.total_len, 28);
+        assert_eq!(hdr.protocol, Protocol::Tcp);
+        assert_eq!(hdr.ip_pair.src, Addr::new(192, 168, 1, 100));
+        assert_eq!(hdr.ip_pair.dst, Addr::new(172, 16, 10, 12));
+        assert_eq!(payload, &[0xDE, 0xAD, 0xBE, 0xEF]);
+
+        Ok(())
+    }
+
+    #[test]
     fn parsing_fails_if_too_short() {
         const DATA: [u8; 3] = [0x45, 0x00, 0x00]; // Only 3 bytes
         assert_matches!(Ipv4Header::parse(&DATA), Err(e) if e.to_string().contains("too short"));
@@ -254,6 +288,40 @@ mod tests {
         ];
 
         assert_matches!(Ipv4Header::parse(&DATA), Err(e) if e.to_string().contains("checksum"));
+    }
+
+    #[test]
+    fn parsing_fails_if_ihl_too_small() {
+        #[rustfmt::skip]
+        const DATA: [u8; 20] = [
+            0x43, 0x00, 0x00, 0x14,  // Version 4, IHL 3 (below the minimum of 5), Total Length 20
+            0x1C, 0x46, 0x40, 0x00,  // ID, Flags, Fragment Offset
+            0x40, 0x06, 0x20, 0x9F,  // TTL 64, Protocol 6 (TCP), Checksum (valid for 12 bytes only)
+            192, 168, 1, 100,        // Source IP: 192.168.1.100
+            172, 16, 10, 12,         // Dest IP: 172.16.10.12
+        ];
+
+        assert_matches!(
+            Ipv4Header::parse(&DATA),
+            Err(e) if e.to_string().contains("IHL must be at least")
+        );
+    }
+
+    #[test]
+    fn parsing_fails_if_shorter_than_ihl() {
+        #[rustfmt::skip]
+        const DATA: [u8; 20] = [
+            0x46, 0x00, 0x00, 0x18,  // Version 4, IHL 6 (24 bytes, but only 20 present)
+            0x1C, 0x46, 0x40, 0x00,  // ID, Flags, Fragment Offset
+            0x40, 0x06, 0xA5, 0x71,  // TTL 64, Protocol 6 (TCP), Checksum (valid for 20 bytes)
+            192, 168, 1, 100,        // Source IP: 192.168.1.100
+            172, 16, 10, 12,         // Dest IP: 172.16.10.12
+        ];
+
+        assert_matches!(
+            Ipv4Header::parse(&DATA),
+            Err(e) if e.to_string().contains("shorter than its IHL")
+        );
     }
 
     #[test]
