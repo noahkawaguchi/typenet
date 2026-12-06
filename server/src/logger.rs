@@ -216,13 +216,7 @@ impl Logger {
         self.stats.errors += 1;
 
         if self.level >= LogLevel::PktDetails {
-            writeln!(
-                self.buf,
-                "[w{} #{} {}] {msg}",
-                self.worker_id,
-                self.stats.total(),
-                self.now()?
-            )?;
+            self.buffer_with_prefix(msg)?;
         }
 
         Ok(())
@@ -246,13 +240,7 @@ impl Logger {
             LogLevel::Silent | LogLevel::ServerInfo => {}
             LogLevel::PktQuiet => self.buf.push('↓'),
             LogLevel::PktDetails | LogLevel::PktFull => {
-                writeln!(
-                    self.buf,
-                    "[w{} #{} {}] packet received",
-                    self.worker_id,
-                    self.stats.total(),
-                    self.now()?
-                )?;
+                self.buffer_with_prefix("packet received")?;
             }
         }
 
@@ -271,14 +259,12 @@ impl Logger {
         match self.level {
             LogLevel::Silent | LogLevel::ServerInfo => {}
             LogLevel::PktQuiet => self.buf.push('↑'),
-            LogLevel::PktDetails | LogLevel::PktFull => writeln!(
-                self.buf,
-                "[w{} #{} {}] packet sent{}",
-                self.worker_id,
-                self.stats.total(),
-                self.now()?,
-                if retransmission { " (retransmission)" } else { "" }
-            )?,
+            LogLevel::PktDetails | LogLevel::PktFull => {
+                self.buffer_with_prefix(format_args!(
+                    "packet sent{}",
+                    if retransmission { " (retransmission)" } else { "" }
+                ))?;
+            }
         }
 
         Ok(())
@@ -291,6 +277,19 @@ impl Logger {
             LogLevel::PktQuiet => self.buf.push(' '),
             LogLevel::PktDetails | LogLevel::PktFull => writeln!(self.buf, "{:-<80}", "")?,
         }
+
+        Ok(())
+    }
+
+    /// Buffers `msg` prefixed with the worker ID and packet counter of `self` and the current time.
+    fn buffer_with_prefix(&mut self, msg: impl fmt::Display) -> TraceableResult {
+        writeln!(
+            self.buf,
+            "[w{worker} #{pkt} {time}] {msg}",
+            worker = self.worker_id,
+            pkt = self.stats.total(),
+            time = self.now()?
+        )?;
 
         Ok(())
     }
