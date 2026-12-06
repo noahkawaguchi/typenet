@@ -59,6 +59,37 @@ fn syn_rcv_conn_gets_abort_call_not_close_call() -> TraceableResult {
 }
 
 #[test]
+fn close_call_in_fin_wait_1_sends_nothing_and_leaves_state_unchanged() -> TraceableResult {
+    let mut connections = TcpConnections::default().after_handshake();
+    connections.close_all(); // -> FIN-WAIT-1, snd_nxt=SERVER_ISN+2
+    let cloned_state = connections.try_get()?.clone();
+
+    assert_eq!(connections.close_all(), []);
+    assert_eq!(connections.try_get()?, &cloned_state);
+
+    Ok(())
+}
+
+#[test]
+fn close_call_in_close_wait_sends_nothing_and_leaves_state_unchanged() -> TraceableResult {
+    // The peer already closed its side, and we still have data to send before our own FIN
+    let mut connections = TcpConnections::default();
+    connections.test_insert(ConnState {
+        tcp_state: TcpState::CloseWait(SyncedState::test_new(
+            WINDOW_AFTER_HANDSHAKE,
+            CloseWait::test_new(*b"lo"),
+        )),
+        ..AFTER_HANDSHAKE
+    });
+    let cloned_state = connections.try_get()?.clone();
+
+    assert_eq!(connections.close_all(), []);
+    assert_eq!(connections.try_get()?, &cloned_state);
+
+    Ok(())
+}
+
+#[test]
 fn fin_wait_1_to_fin_wait_2_on_ack_of_our_fin() -> TraceableResult {
     let mut connections = TcpConnections::default().after_handshake();
     connections.close_all(); // -> FIN-WAIT-1, snd_nxt=SERVER_ISN+2
