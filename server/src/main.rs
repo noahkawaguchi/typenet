@@ -1,9 +1,9 @@
 use {
-    std::{iter, thread, time::Instant},
+    std::{iter, thread},
     typenet_server::{
         config::Config,
-        server,
-        sys::{ShutdownSignal, poll, tun},
+        logger, server,
+        sys::{ShutdownSignal, poll, time::LocalClock, tun},
     },
     typenet_utils::error::{TraceableResult, thread_panic_msg},
 };
@@ -23,11 +23,10 @@ fn main() -> TraceableResult {
 
     let shutdown_eventfd = shutdown.borrow_eventfd();
 
-    // Define an `Instant` of creation shared across all worker threads so their logged timestamps
-    // are on the same clock
-    let birth = Instant::now();
+    // Share one clock across all worker threads so their logged timestamps use the same UTC offset
+    let clock = LocalClock::new()?;
 
-    thread::scope(|scope| {
+    let result = thread::scope(|scope| {
         let handles = tuns
             .iter_mut()
             .enumerate()
@@ -45,7 +44,7 @@ fn main() -> TraceableResult {
                         },
                         || shutdown_ref.load_flag(),
                         config_ref,
-                        birth,
+                        clock,
                         worker_id,
                     )
                 })
@@ -61,5 +60,10 @@ fn main() -> TraceableResult {
         handles
             .into_iter()
             .try_for_each(|handle| handle.join().map_err(thread_panic_msg)?)
-    })
+    });
+
+    // Even on failure, print any stats that were successfully recorded
+    logger::report_totals(&config);
+
+    result
 }

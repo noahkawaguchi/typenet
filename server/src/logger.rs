@@ -1,9 +1,13 @@
 use {
+    crate::{config::Config, sys::time::LocalClock},
     std::{
         fmt::{self, Write as _},
         io::{self, Write as _},
+        num::Wrapping,
+        ops::AddAssign,
         str::FromStr,
-        time::Instant,
+        sync::Mutex,
+        time::Duration,
     },
     typenet_stack::{
         direction::{Direction, Out},
@@ -14,13 +18,30 @@ use {
     typenet_utils::error::{TraceableError, TraceableResult},
 };
 
+/// Packet statistics shared across all workers, accumulated only at the end for the final report as
+/// each worker's logger is dropped.
+static GLOBAL_STATS: Mutex<PktStats> = Mutex::new(PktStats::manual_default());
+
+/// Reports statistics about global packet totals to stdout if the log level allows.
+pub fn report_totals(config: &Config) {
+    if config.log_level >= LogLevel::ServerInfo {
+        println!(
+            "\n{}",
+            GLOBAL_STATS.lock().unwrap_or_else(|e| {
+                eprintln!("global logger stats mutex poisoned: {e}");
+                e.into_inner()
+            })
+        );
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 #[repr(u8)]
-pub enum LogLevel {
-    /// No output at all.
+pub(crate) enum LogLevel {
+    /// No logging to stdout, but unexpected errors are still reported to stderr.
     Silent = 0,
 
-    /// Server startup and shutdown information, but nothing about individual packets.
+    /// Information about the server overall, but nothing for individual packets.
     ServerInfo = 1,
 
     /// Minimal indicators for each packet with no details.
@@ -56,16 +77,21 @@ impl From<LogLevel> for u8 {
     fn from(value: LogLevel) -> Self { value as Self }
 }
 
-/// Wrapper struct for displaying the time elapsed since the inner `Instant`.
-struct TimestampCalculator(Instant);
+/// Wrapper struct for displaying a time of day (the duration since midnight).
+struct TimeOfDay(Duration);
 
-impl fmt::Display for TimestampCalculator {
+impl fmt::Display for TimeOfDay {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let elapsed = Instant::now().saturating_duration_since(self.0);
-        let secs = elapsed.as_secs();
+        let secs = self.0.as_secs();
         let (mins, sub_min_secs) = (secs / 60, secs % 60);
         let (hrs, sub_hr_mins) = (mins / 60, mins % 60);
-        write!(f, "{hrs:02}:{sub_hr_mins:02}:{sub_min_secs:02}.{:03}", elapsed.subsec_millis())
+
+        // Note: Millisecond precision is the highest meaningful precision level unless reading the
+        // clock is moved outside the logger. Since the clock is read at the time of logging rather
+        // than the exact time of the event, its value is approximate. At millisecond precision,
+        // this is acceptable because the difference usually rounds to zero, and TCP timers like
+        // RTO use milliseconds anyway.
+        write!(f, "{hrs:02}:{sub_hr_mins:02}:{sub_min_secs:02}.{:03}", self.0.subsec_millis())
     }
 }
 
@@ -73,9 +99,8 @@ pub(crate) struct Logger {
     /// The level of output for logging.
     level: LogLevel,
 
-    /// The logger's birth `Instant` wrapped in a struct that calculates the timestamp offset when
-    /// displayed.
-    time_calc: TimestampCalculator,
+    /// The clock for timestamping log records with the local time of day.
+    clock: LocalClock,
 
     /// Identifies which worker thread this logger belongs to.
     worker_id: usize,
@@ -83,21 +108,33 @@ pub(crate) struct Logger {
     /// Accumulates output for one logical record so it can be written to stdout in a single locked
     /// write and can't be interleaved with another worker thread's output.
     buf: String,
+
+    /// Counters for packet statistics local to the worker thread this logger belongs to.
+    stats: PktStats,
 }
 
 impl Drop for Logger {
-    /// Flushes any buffered output to stdout. If the flush fails, reports it to stderr.
+    /// Flushes any buffered output to stdout and adds the packet statistics of `self` to the global
+    /// total, reporting any errors to stderr.
     fn drop(&mut self) {
         if let Err(e) = self.flush() {
             eprintln!("failed to flush logger output for worker {}: {e}", self.worker_id);
         }
+
+        *GLOBAL_STATS.lock().unwrap_or_else(|e| {
+            eprintln!("global logger stats mutex poisoned: {e}");
+            e.into_inner()
+        }) += self.stats;
     }
 }
 
 impl Logger {
-    pub(crate) const fn new(level: LogLevel, birth: Instant, worker_id: usize) -> Self {
-        Self { level, time_calc: TimestampCalculator(birth), worker_id, buf: String::new() }
+    pub(crate) const fn new(level: LogLevel, clock: LocalClock, worker_id: usize) -> Self {
+        Self { level, clock, worker_id, buf: String::new(), stats: PktStats::manual_default() }
     }
+
+    /// Reads the current local time of day for display.
+    fn now(&self) -> TraceableResult<TimeOfDay> { self.clock.time_of_day().map(TimeOfDay) }
 
     /// Writes and clears any output buffered since the last call to `flush` in a single locked
     /// write so it can't be interleaved with another worker thread's output.
@@ -116,18 +153,11 @@ impl Logger {
     /// buffer.
     pub(crate) fn server_info(&mut self, msg: impl fmt::Display) -> TraceableResult {
         if self.level >= LogLevel::ServerInfo {
-            writeln!(self.buf, "[w{} {}] {msg}", self.worker_id, self.time_calc)?;
+            writeln!(self.buf, "[w{} {}] {msg}", self.worker_id, self.now()?)?;
             self.flush()?;
         }
 
         Ok(())
-    }
-
-    /// Buffers a log of a bare newline from the server without a timestamp.
-    pub(crate) fn server_newline(&mut self) {
-        if self.level >= LogLevel::ServerInfo {
-            self.buf.push('\n');
-        }
     }
 
     /// If and how the log level allows, buffers a log of an exchange (incoming packet and optional
@@ -176,8 +206,10 @@ impl Logger {
 
     /// Buffers a log of an error handling a packet if the log level allows.
     pub(crate) fn pkt_err(&mut self, msg: impl fmt::Display) -> TraceableResult {
+        self.stats.errors += 1;
+
         if self.level >= LogLevel::PktDetails {
-            writeln!(self.buf, "[w{} {}] {msg}", self.worker_id, self.time_calc)?;
+            self.buffer_with_prefix(msg)?;
         }
 
         Ok(())
@@ -195,11 +227,13 @@ impl Logger {
     /// Buffers a log of the fact of receiving a packet (not the packet itself) if and how the log
     /// level allows.
     fn pkt_received(&mut self) -> TraceableResult {
+        self.stats.received += 1;
+
         match self.level {
             LogLevel::Silent | LogLevel::ServerInfo => {}
             LogLevel::PktQuiet => self.buf.push('↓'),
             LogLevel::PktDetails | LogLevel::PktFull => {
-                writeln!(self.buf, "[w{} {}] packet received", self.worker_id, self.time_calc)?;
+                self.buffer_with_prefix("packet received")?;
             }
         }
 
@@ -209,16 +243,21 @@ impl Logger {
     /// Buffers a log of the fact of sending a packet (not the packet itself) if and how the log
     /// level allows.
     fn pkt_sent(&mut self, retransmission: bool) -> TraceableResult {
+        if retransmission {
+            self.stats.retransmissions += 1;
+        } else {
+            self.stats.sent += 1;
+        }
+
         match self.level {
             LogLevel::Silent | LogLevel::ServerInfo => {}
             LogLevel::PktQuiet => self.buf.push('↑'),
-            LogLevel::PktDetails | LogLevel::PktFull => writeln!(
-                self.buf,
-                "[w{} {}] packet sent{}",
-                self.worker_id,
-                self.time_calc,
-                if retransmission { " (retransmission)" } else { "" }
-            )?,
+            LogLevel::PktDetails | LogLevel::PktFull => {
+                self.buffer_with_prefix(format_args!(
+                    "packet sent{}",
+                    if retransmission { " (retransmission)" } else { "" }
+                ))?;
+            }
         }
 
         Ok(())
@@ -233,5 +272,106 @@ impl Logger {
         }
 
         Ok(())
+    }
+
+    /// Buffers `msg` prefixed with the worker ID and packet counter of `self` and the current time.
+    fn buffer_with_prefix(&mut self, msg: impl fmt::Display) -> TraceableResult {
+        writeln!(
+            self.buf,
+            "[w{worker} #{pkt} {time}] {msg}",
+            worker = self.worker_id,
+            pkt = self.stats.total(),
+            time = self.now()?
+        )?;
+
+        Ok(())
+    }
+}
+
+/// Proves that the `Wrapping<u128>` fields of `PktStats` cannot realistically wrap.
+#[expect(
+    clippy::assertions_on_constants,
+    reason = "prove that sending and receiving 1 trillion packets every microsecond for 1 \
+              trillion years would not overflow `u128`"
+)]
+const _: () =
+    assert!(u128::MAX > 1_000_000 * 60 * 60 * 24 * 366 * 1_000_000_000_000 * 1_000_000_000_000 * 2);
+
+/// Counters for packet statistics.
+#[derive(Clone, Copy)]
+struct PktStats {
+    /// Packets sent, excluding retransmissions.
+    sent: Wrapping<u128>,
+
+    /// Packets received, excluding errors and ignored packets.
+    received: Wrapping<u128>,
+
+    /// Repeat transmissions of previously sent packets. (Counts the same packet multiple times if
+    /// retransmitted multiple times.)
+    retransmissions: Wrapping<u128>,
+
+    /// Packets that generated errors or were ignored.
+    errors: Wrapping<u128>,
+}
+
+impl PktStats {
+    /// Constructs a `Self` like `Default::default()`, but usable in a const context. Should be
+    /// replaced with real `Default` once const traits are stabilized.
+    const fn manual_default() -> Self {
+        Self {
+            sent: Wrapping(0),
+            received: Wrapping(0),
+            retransmissions: Wrapping(0),
+            errors: Wrapping(0),
+        }
+    }
+
+    /// Returns the total number of packets sent and received, including retransmissions and errors.
+    fn total(&self) -> Wrapping<u128> {
+        self.sent + self.received + self.retransmissions + self.errors
+    }
+}
+
+impl AddAssign for PktStats {
+    fn add_assign(&mut self, rhs: Self) {
+        self.sent += rhs.sent;
+        self.received += rhs.received;
+        self.retransmissions += rhs.retransmissions;
+        self.errors += rhs.errors;
+    }
+}
+
+impl fmt::Display for PktStats {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(f, "Packets sent (excluding retransmissions)    : {}", self.sent)?;
+        writeln!(f, "Retransmissions                             : {}", self.retransmissions)?;
+        writeln!(f, "Packets received (excluding errors/ignored) : {}", self.received)?;
+        writeln!(f, "Errors/ignored                              : {}", self.errors)?;
+        writeln!(f, "Total packets sent/received                 : {}", self.total())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use {super::*, pretty_assertions::assert_eq};
+
+    #[test]
+    fn displays_midnight_as_all_zeros() {
+        assert_eq!(TimeOfDay(Duration::ZERO).to_string(), "00:00:00.000");
+    }
+
+    #[test]
+    fn zero_pads_each_component() {
+        assert_eq!(TimeOfDay(Duration::new(3725, 7_000_000)).to_string(), "01:02:05.007");
+    }
+
+    #[test]
+    fn truncates_sub_millisecond_precision_instead_of_rounding() {
+        assert_eq!(TimeOfDay(Duration::new(59, 999_999_999)).to_string(), "00:00:59.999");
+    }
+
+    #[test]
+    fn displays_last_millisecond_before_midnight() {
+        assert_eq!(TimeOfDay(Duration::new(86_399, 999_000_000)).to_string(), "23:59:59.999");
     }
 }

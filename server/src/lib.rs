@@ -3,14 +3,14 @@ compile_error!("this crate only supports Linux because it directly uses low-leve
 
 pub mod application;
 pub mod config;
+pub mod logger;
 pub mod server;
 
 pub mod sys {
     pub mod poll;
+    pub mod time;
     pub mod tun;
     pub use shutdown_signal::ShutdownSignal;
 
     mod shutdown_signal;
 }
-
-mod logger;
