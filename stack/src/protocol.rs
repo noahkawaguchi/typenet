@@ -147,3 +147,16 @@ pub(crate) mod test_utils {
         Ok(buf.try_get(..ipv4_hdr.total_len.into())?.to_vec())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use {super::*, pretty_assertions::assert_matches};
+
+    #[test]
+    fn rejects_unsupported_protocol_number() {
+        assert_matches!(
+            Protocol::try_from(2), // IGMP
+            Err(e) if e.to_string().contains("unsupported protocol 2")
+        );
+    }
+}
