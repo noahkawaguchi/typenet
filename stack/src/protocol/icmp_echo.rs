@@ -79,7 +79,18 @@ impl<'a> IcmpEchoMsg<'a, In> {
 }
 
 impl Encode<Out> for IcmpEchoMsg<'_, Out> {
-    fn write_into(&self, buf: &mut [u8]) -> TraceableResult {
+    fn write_into(&self, buf: &mut [u8]) -> TraceableResult { self.inner_write_into(buf) }
+    fn proto(&self) -> Protocol { Protocol::Icmp }
+    fn get_ip_pair(&self) -> Ipv4AddrPair<Out> { self.ip_pair }
+    fn proto_len(&self) -> TraceableResult<u16> { self.inner_proto_len() }
+}
+
+impl<D: Direction> IcmpEchoMsg<'_, D> {
+    /// Copies data from `self` to write the ICMP header and payload into `buf`, which could be
+    /// incoming or outgoing.
+    ///
+    /// Incoming is for tests only. Only outgoing should be exposed in production code.
+    fn inner_write_into(&self, buf: &mut [u8]) -> TraceableResult {
         // Copy echo payload
         buf.try_get_mut(
             usize::from(ICMP_HDR_LEN)..usize::from(ICMP_HDR_LEN).try_add(self.payload.len())?,
@@ -100,18 +111,14 @@ impl Encode<Out> for IcmpEchoMsg<'_, Out> {
             .copy_from_slice(&self.sequence.to_be_bytes());
 
         // Calculate ICMP checksum (covers the entire ICMP message: header + payload)
-        let icmp_cksum = checksum::calculate(buf.try_get(..self.proto_len()?.into())?);
+        let icmp_cksum = checksum::calculate(buf.try_get(..self.inner_proto_len()?.into())?);
         buf.try_get_mut(2..4)?
             .copy_from_slice(&icmp_cksum.to_be_bytes());
 
         Ok(())
     }
 
-    fn proto(&self) -> Protocol { Protocol::Icmp }
-
-    fn get_ip_pair(&self) -> Ipv4AddrPair<Out> { self.ip_pair }
-
-    fn proto_len(&self) -> TraceableResult<u16> {
+    fn inner_proto_len(&self) -> TraceableResult<u16> {
         // ICMP length: fixed ICMP header length (8 bytes) + length of echo payload
         ICMP_HDR_LEN.try_add(self.payload.len().try_into()?)
     }
@@ -148,6 +155,25 @@ mod tests {
         crate::{ETHERNET_MTU, protocol::test_consts::IP_PAIR_IN},
         pretty_assertions::{assert_eq, assert_matches},
     };
+
+    impl IcmpEchoMsg<'_, In> {
+        /// An Echo Request from the client carrying the payload `"ABC"`, which should generate an
+        /// Echo Reply.
+        pub(crate) const CLIENT_ECHO_REQUEST: Self = Self {
+            ip_pair: IP_PAIR_IN,
+            icmp_type: Self::ICMP_TYPE_ECHO_REQUEST,
+            identifier: 0x1234,
+            sequence: 0x5678,
+            payload: b"ABC",
+        };
+    }
+
+    impl Encode<In> for IcmpEchoMsg<'_, In> {
+        fn write_into(&self, buf: &mut [u8]) -> TraceableResult { self.inner_write_into(buf) }
+        fn proto(&self) -> Protocol { Protocol::Icmp }
+        fn get_ip_pair(&self) -> Ipv4AddrPair<In> { self.ip_pair }
+        fn proto_len(&self) -> TraceableResult<u16> { self.inner_proto_len() }
+    }
 
     #[test]
     fn correctly_parses_valid_request() -> TraceableResult {

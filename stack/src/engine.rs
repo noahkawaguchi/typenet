@@ -170,7 +170,9 @@ mod tests {
             ETHERNET_MTU,
             application::TestApp,
             ipv4_header::Ipv4Header,
-            protocol::{Encode as _, tcp::TcpSegment},
+            protocol::{
+                self, Encode as _, icmp_echo::IcmpEchoMsg, tcp::TcpSegment, udp::UdpDatagram,
+            },
         },
         pretty_assertions::assert_matches,
         typenet_utils::try_ops::TryGet as _,
@@ -238,6 +240,30 @@ mod tests {
             assert_matches!(
                 test_engine(TcpConnections::default().with_syn_rcv()).handle_packet(&bytes),
                 Ok(PacketOutcome { reply: None, .. })
+            );
+
+            Ok(())
+        }
+
+        #[test]
+        fn icmp_echo_request_parses_and_produces_a_reply() -> TraceableResult {
+            let bytes = protocol::encode_test_pkt(&IcmpEchoMsg::CLIENT_ECHO_REQUEST)?;
+
+            assert_matches!(
+                test_engine(TcpConnections::default()).handle_packet(&bytes),
+                Ok(PacketOutcome { reply: Some(_), .. })
+            );
+
+            Ok(())
+        }
+
+        #[test]
+        fn udp_datagram_parses_and_produces_a_reply() -> TraceableResult {
+            let bytes = protocol::encode_test_pkt(&UdpDatagram::CLIENT_DGRAM)?;
+
+            assert_matches!(
+                test_engine(TcpConnections::default()).handle_packet(&bytes),
+                Ok(PacketOutcome { reply: Some(_), .. })
             );
 
             Ok(())

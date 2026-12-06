@@ -1,9 +1,9 @@
 use {
     super::*,
     crate::{
-        ETHERNET_MTU,
         ipv4_header::Ipv4Header,
         protocol::{
+            self,
             tcp::state::{ConnData, ConnState, Established, SyncedState, TcpState, WindowState},
             test_consts::IP_PAIR_IN,
         },
@@ -106,17 +106,7 @@ impl TcpSegment<In> {
     ///
     /// Returns `Err` if encoding `self` results in more than `ETHERNET_MTU` bytes or if arithmetic
     /// overflow occurs.
-    pub fn encode_test_pkt(&self) -> TraceableResult<Vec<u8>> {
-        let mut buf = [0u8; ETHERNET_MTU];
-        self.write_into(&mut buf[Ipv4Header::REPLY_HDR_LEN..])?;
-
-        let ipv4_hdr =
-            Ipv4Header::test_try_new_incoming(self.proto(), self.get_ip_pair(), self.proto_len()?)?;
-
-        ipv4_hdr.test_write_into_incoming(&mut buf);
-
-        Ok(buf.try_get(..ipv4_hdr.total_len.into())?.to_vec())
-    }
+    pub fn encode_test_pkt(&self) -> TraceableResult<Vec<u8>> { protocol::encode_test_pkt(self) }
 }
 
 impl Encode<In> for TcpSegment<In> {

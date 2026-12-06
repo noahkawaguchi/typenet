@@ -38,6 +38,29 @@ pub(crate) trait Encode<D: Direction>: PrettyProtocol {
     fn proto_len(&self) -> TraceableResult<u16>;
 }
 
+/// Encodes `msg` into a full incoming IPv4 packet for testing purposes.
+///
+/// This is test only because an incoming message would never be encoded into bytes in production.
+///
+/// # Errors
+///
+/// Returns `Err` if encoding `msg` results in more than `ETHERNET_MTU` bytes or if arithmetic
+/// overflow occurs.
+#[cfg(any(test, feature = "test-utils"))]
+pub(crate) fn encode_test_pkt(msg: &impl Encode<crate::direction::In>) -> TraceableResult<Vec<u8>> {
+    use crate::ipv4_header::Ipv4Header;
+
+    let mut buf = [0u8; ETHERNET_MTU];
+    msg.write_into(&mut buf[Ipv4Header::REPLY_HDR_LEN..])?;
+
+    let ipv4_hdr =
+        Ipv4Header::test_try_new_incoming(msg.proto(), msg.get_ip_pair(), msg.proto_len()?)?;
+
+    ipv4_hdr.test_write_into_incoming(&mut buf);
+
+    Ok(buf.try_get(..ipv4_hdr.total_len.into())?.to_vec())
+}
+
 /// Calculates the TCP/UDP checksum of the pseudo-header + `data`. `data` should cover the TCP/UDP
 /// header and payload. Does not zero out the checksum field inside the header of `data` before
 /// calculating.
