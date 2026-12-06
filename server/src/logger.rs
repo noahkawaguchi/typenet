@@ -1,9 +1,12 @@
 use {
-    crate::sys::time::LocalClock,
+    crate::{config::Config, sys::time::LocalClock},
     std::{
         fmt::{self, Write as _},
         io::{self, Write as _},
+        num::Wrapping,
+        ops::AddAssign,
         str::FromStr,
+        sync::Mutex,
         time::Duration,
     },
     typenet_stack::{
@@ -15,13 +18,30 @@ use {
     typenet_utils::error::{TraceableError, TraceableResult},
 };
 
+/// Packet statistics shared across all workers, accumulated only at the end for the final report as
+/// each worker's logger is dropped.
+static GLOBAL_STATS: Mutex<PktStats> = Mutex::new(PktStats::manual_default());
+
+/// Reports statistics about global packet totals to stdout if the log level allows.
+pub fn report_totals(config: &Config) {
+    if config.log_level >= LogLevel::ServerInfo {
+        println!(
+            "\n{}",
+            GLOBAL_STATS.lock().unwrap_or_else(|e| {
+                eprintln!("global logger stats mutex poisoned: {e}");
+                e.into_inner()
+            })
+        );
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 #[repr(u8)]
-pub enum LogLevel {
-    /// No output at all.
+pub(crate) enum LogLevel {
+    /// No logging to stdout, but unexpected errors are still reported to stderr.
     Silent = 0,
 
-    /// Server startup and shutdown information, but nothing about individual packets.
+    /// Information about the server overall, but nothing for individual packets.
     ServerInfo = 1,
 
     /// Minimal indicators for each packet with no details.
@@ -88,20 +108,29 @@ pub(crate) struct Logger {
     /// Accumulates output for one logical record so it can be written to stdout in a single locked
     /// write and can't be interleaved with another worker thread's output.
     buf: String,
+
+    /// Counters for packet statistics local to the worker thread this logger belongs to.
+    stats: PktStats,
 }
 
 impl Drop for Logger {
-    /// Flushes any buffered output to stdout. If the flush fails, reports it to stderr.
+    /// Flushes any buffered output to stdout and adds the packet statistics of `self` to the global
+    /// total, reporting any errors to stderr.
     fn drop(&mut self) {
         if let Err(e) = self.flush() {
             eprintln!("failed to flush logger output for worker {}: {e}", self.worker_id);
         }
+
+        *GLOBAL_STATS.lock().unwrap_or_else(|e| {
+            eprintln!("global logger stats mutex poisoned: {e}");
+            e.into_inner()
+        }) += self.stats;
     }
 }
 
 impl Logger {
     pub(crate) const fn new(level: LogLevel, clock: LocalClock, worker_id: usize) -> Self {
-        Self { level, clock, worker_id, buf: String::new() }
+        Self { level, clock, worker_id, buf: String::new(), stats: PktStats::manual_default() }
     }
 
     /// Reads the current local time of day for display.
@@ -184,8 +213,16 @@ impl Logger {
 
     /// Buffers a log of an error handling a packet if the log level allows.
     pub(crate) fn pkt_err(&mut self, msg: impl fmt::Display) -> TraceableResult {
+        self.stats.errors += 1;
+
         if self.level >= LogLevel::PktDetails {
-            writeln!(self.buf, "[w{} {}] {msg}", self.worker_id, self.now()?)?;
+            writeln!(
+                self.buf,
+                "[w{} #{} {}] {msg}",
+                self.worker_id,
+                self.stats.total(),
+                self.now()?
+            )?;
         }
 
         Ok(())
@@ -203,11 +240,19 @@ impl Logger {
     /// Buffers a log of the fact of receiving a packet (not the packet itself) if and how the log
     /// level allows.
     fn pkt_received(&mut self) -> TraceableResult {
+        self.stats.received += 1;
+
         match self.level {
             LogLevel::Silent | LogLevel::ServerInfo => {}
             LogLevel::PktQuiet => self.buf.push('↓'),
             LogLevel::PktDetails | LogLevel::PktFull => {
-                writeln!(self.buf, "[w{} {}] packet received", self.worker_id, self.now()?)?;
+                writeln!(
+                    self.buf,
+                    "[w{} #{} {}] packet received",
+                    self.worker_id,
+                    self.stats.total(),
+                    self.now()?
+                )?;
             }
         }
 
@@ -217,13 +262,20 @@ impl Logger {
     /// Buffers a log of the fact of sending a packet (not the packet itself) if and how the log
     /// level allows.
     fn pkt_sent(&mut self, retransmission: bool) -> TraceableResult {
+        if retransmission {
+            self.stats.retransmissions += 1;
+        } else {
+            self.stats.sent += 1;
+        }
+
         match self.level {
             LogLevel::Silent | LogLevel::ServerInfo => {}
             LogLevel::PktQuiet => self.buf.push('↑'),
             LogLevel::PktDetails | LogLevel::PktFull => writeln!(
                 self.buf,
-                "[w{} {}] packet sent{}",
+                "[w{} #{} {}] packet sent{}",
                 self.worker_id,
+                self.stats.total(),
                 self.now()?,
                 if retransmission { " (retransmission)" } else { "" }
             )?,
@@ -241,6 +293,69 @@ impl Logger {
         }
 
         Ok(())
+    }
+}
+
+/// Proves that the `Wrapping<u128>` fields of `PktStats` cannot realistically wrap.
+#[expect(
+    clippy::assertions_on_constants,
+    reason = "prove that sending and receiving 1 trillion packets every microsecond for 1 \
+              trillion years would not overflow `u128`"
+)]
+const _: () =
+    assert!(u128::MAX > 1_000_000 * 60 * 60 * 24 * 366 * 1_000_000_000_000 * 1_000_000_000_000 * 2);
+
+/// Counters for packet statistics.
+#[derive(Clone, Copy)]
+struct PktStats {
+    /// Packets sent, excluding retransmissions.
+    sent: Wrapping<u128>,
+
+    /// Packets received, excluding errors and ignored packets.
+    received: Wrapping<u128>,
+
+    /// Repeat transmissions of previously sent packets. (Counts the same packet multiple times if
+    /// retransmitted multiple times.)
+    retransmissions: Wrapping<u128>,
+
+    /// Packets that generated errors or were ignored.
+    errors: Wrapping<u128>,
+}
+
+impl PktStats {
+    /// Constructs a `Self` like `Default::default()`, but usable in a const context. Should be
+    /// replaced with real `Default` once const traits are stabilized.
+    const fn manual_default() -> Self {
+        Self {
+            sent: Wrapping(0),
+            received: Wrapping(0),
+            retransmissions: Wrapping(0),
+            errors: Wrapping(0),
+        }
+    }
+
+    /// Returns the total number of packets sent and received, including retransmissions and errors.
+    fn total(&self) -> Wrapping<u128> {
+        self.sent + self.received + self.retransmissions + self.errors
+    }
+}
+
+impl AddAssign for PktStats {
+    fn add_assign(&mut self, rhs: Self) {
+        self.sent += rhs.sent;
+        self.received += rhs.received;
+        self.retransmissions += rhs.retransmissions;
+        self.errors += rhs.errors;
+    }
+}
+
+impl fmt::Display for PktStats {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(f, "Packets sent (excluding retransmissions)    : {}", self.sent)?;
+        writeln!(f, "Retransmissions                             : {}", self.retransmissions)?;
+        writeln!(f, "Packets received (excluding errors/ignored) : {}", self.received)?;
+        writeln!(f, "Errors/ignored                              : {}", self.errors)?;
+        writeln!(f, "Total packets sent/received                 : {}", self.total())
     }
 }
 

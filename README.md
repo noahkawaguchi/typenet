@@ -239,13 +239,13 @@ The following environment variables can be used to configure the TUN device and 
 <br />
 \*\*\* 5 in debug builds.
 
-| Log level | Meaning                                                                       |
-| --------- | ----------------------------------------------------------------------------- |
-| 0         | No output at all                                                              |
-| 1         | Server startup and shutdown information, but nothing about individual packets |
-| 2         | Minimal indicators for each packet with no details                            |
-| 3         | Packet header details but only payload lengths and whether they are UTF-8     |
-| 4         | Packet header details and payload content                                     |
+| Log level | Meaning                                                                   |
+| --------- | ------------------------------------------------------------------------- |
+| 0         | No logging to stdout, but unexpected errors are still reported to stderr  |
+| 1         | Information about the server overall, but nothing for individual packets  |
+| 2         | Minimal indicators for each packet with no details                        |
+| 3         | Packet header details but only payload lengths and whether they are UTF-8 |
+| 4         | Packet header details and payload content                                 |
 
 </details>
 
