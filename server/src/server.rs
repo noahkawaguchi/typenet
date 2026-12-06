@@ -103,8 +103,6 @@ where
                 // If `poll()` was interrupted and returned `EINTR`, check if a shutdown signal has
                 // been received
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {
-                    self.logger.server_newline(); // Because ^C is probably in the terminal
-
                     if (self.shutdown_check)() && self.handle_shutdown_interrupt(Instant::now())? {
                         break Ok(());
                     }

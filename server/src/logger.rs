@@ -160,13 +160,6 @@ impl Logger {
         Ok(())
     }
 
-    /// Buffers a log of a bare newline from the server without a timestamp.
-    pub(crate) fn server_newline(&mut self) {
-        if self.level >= LogLevel::ServerInfo {
-            self.buf.push('\n');
-        }
-    }
-
     /// If and how the log level allows, buffers a log of an exchange (incoming packet and optional
     /// reply), then flushes the buffer.
     pub(crate) fn exchange(&mut self, outcome: &PacketOutcome) -> TraceableResult {
