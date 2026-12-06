@@ -171,7 +171,8 @@ mod tests {
             application::TestApp,
             ipv4_header::Ipv4Header,
             protocol::{
-                self, Encode as _, icmp_echo::IcmpEchoMsg, tcp::TcpSegment, udp::UdpDatagram,
+                Encode as _, icmp_echo::IcmpEchoMsg, tcp::TcpSegment, test_utils::encode_test_pkt,
+                udp::UdpDatagram,
             },
         },
         pretty_assertions::assert_matches,
@@ -247,7 +248,7 @@ mod tests {
 
         #[test]
         fn icmp_echo_request_parses_and_produces_a_reply() -> TraceableResult {
-            let bytes = protocol::encode_test_pkt(&IcmpEchoMsg::CLIENT_ECHO_REQUEST)?;
+            let bytes = encode_test_pkt(&IcmpEchoMsg::CLIENT_ECHO_REQUEST)?;
 
             assert_matches!(
                 test_engine(TcpConnections::default()).handle_packet(&bytes),
@@ -259,7 +260,7 @@ mod tests {
 
         #[test]
         fn udp_datagram_parses_and_produces_a_reply() -> TraceableResult {
-            let bytes = protocol::encode_test_pkt(&UdpDatagram::CLIENT_DGRAM)?;
+            let bytes = encode_test_pkt(&UdpDatagram::CLIENT_DGRAM)?;
 
             assert_matches!(
                 test_engine(TcpConnections::default()).handle_packet(&bytes),

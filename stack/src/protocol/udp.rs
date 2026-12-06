@@ -149,7 +149,7 @@ mod tests {
         crate::{
             ETHERNET_MTU,
             application::{ShoutingTestApp, TestApp},
-            protocol::test_consts::{IP_PAIR_IN, IP_PAIR_OUT},
+            protocol::test_utils::{IP_PAIR_IN, IP_PAIR_OUT},
         },
         pretty_assertions::{assert_eq, assert_matches},
     };

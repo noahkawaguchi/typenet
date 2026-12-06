@@ -152,7 +152,7 @@ impl<D: Direction> fmt::Display for IcmpEchoMsg<'_, D> {
 mod tests {
     use {
         super::*,
-        crate::{ETHERNET_MTU, protocol::test_consts::IP_PAIR_IN},
+        crate::{ETHERNET_MTU, protocol::test_utils::IP_PAIR_IN},
         pretty_assertions::{assert_eq, assert_matches},
     };
 
