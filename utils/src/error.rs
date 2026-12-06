@@ -171,3 +171,35 @@ impl PartialEq for TraceableErrorKind {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use {super::*, pretty_assertions::assert_matches};
+
+    // Note: These tests must use `assert_matches` instead of `assert_eq` because owned and borrowed
+    // `Cow`s are equal to each other if their contents are equal
+
+    #[test]
+    fn thread_panic_msg_takes_ownership_of_string_payload() {
+        // The payload type of `panic!` with format arguments
+        assert_matches!(
+            thread_panic_msg(Box::new(String::from("formatted 42"))),
+            Cow::Owned(s) if s == "formatted 42"
+        );
+    }
+
+    #[test]
+    fn thread_panic_msg_borrows_static_str_payload() {
+        // The payload type of `panic!` with only a literal
+        assert_matches!(thread_panic_msg(Box::new("literal")), Cow::Borrowed("literal"));
+    }
+
+    #[test]
+    fn thread_panic_msg_falls_back_to_generic_message_for_non_string_payload() {
+        // A possible payload type of `std::panic::panic_any`
+        assert_matches!(
+            thread_panic_msg(Box::new(42)),
+            Cow::Borrowed("<non-string panic payload>")
+        );
+    }
+}
