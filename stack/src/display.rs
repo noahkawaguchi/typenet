@@ -90,6 +90,60 @@ mod tests {
         std::{num::ParseIntError, str::FromStr},
     };
 
+    /// Displays `data` as a `PrettyPayload`.
+    fn pretty(data: &[u8], include_content: bool) -> String {
+        PrettyPayload { data, include_content }.to_string()
+    }
+
+    /// Sixteen bytes made invalid UTF-8 by the leading 0xFF.
+    const SIXTEEN_NON_UTF8: [u8; 16] = [
+        0xFF, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E,
+        0x0F,
+    ];
+
+    #[test]
+    fn empty_payload_displays_placeholder_regardless_of_content_flag() {
+        assert_eq!(pretty(&[], false), "<no payload>");
+        assert_eq!(pretty(&[], true), "<no payload>");
+    }
+
+    #[test]
+    fn utf8_payload_counts_bytes_not_chars_and_escapes_content() {
+        // In UTF-8, the main katakana block uses three bytes per character, and the newline is one,
+        // so 3 + 3 + 3 + 1 = 10 bytes total
+        let data = "データ\n".as_bytes();
+
+        assert_eq!(pretty(data, false), "10-byte UTF-8 payload");
+        assert_eq!(pretty(data, true), r"10-byte UTF-8 payload: データ\n");
+    }
+
+    #[test]
+    fn short_non_utf8_payload_displays_hex_on_one_line() {
+        let data = [0xFF, 0x00, 0xAB];
+
+        assert_eq!(pretty(&data, false), "3-byte non-UTF-8 payload");
+        assert_eq!(pretty(&data, true), "3-byte non-UTF-8 payload: ff 00 ab");
+    }
+
+    #[test]
+    fn sixteen_byte_non_utf8_payload_still_fits_on_one_line() {
+        assert_eq!(
+            pretty(&SIXTEEN_NON_UTF8, true),
+            "16-byte non-UTF-8 payload: ff 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f"
+        );
+    }
+
+    #[test]
+    fn longer_non_utf8_payload_starts_on_the_second_line_and_wraps_every_sixteen_bytes() {
+        let mut data = SIXTEEN_NON_UTF8.to_vec();
+        data.push(0x10);
+
+        assert_eq!(
+            pretty(&data, true),
+            "17-byte non-UTF-8 payload:\nff 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f\n10"
+        );
+    }
+
     /// Removes commas from `s`, parses the result as `T`, and then adds commas back to that result.
     fn comma_round_trip<T>(s: &str) -> Result<String, T::Err>
     where

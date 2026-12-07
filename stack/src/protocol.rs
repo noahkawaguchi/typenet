@@ -105,12 +105,18 @@ impl fmt::Display for Protocol {
     }
 }
 
-/// Test constants shared between protocols.
 #[cfg(any(test, feature = "test-utils"))]
-mod test_consts {
-    #[cfg(test)]
-    use crate::direction::Out;
-    use crate::{direction::In, endpoint::Addr, ipv4_header::Ipv4AddrPair};
+pub(crate) mod test_utils {
+    use {
+        crate::{
+            ETHERNET_MTU,
+            direction::In,
+            endpoint::Addr,
+            ipv4_header::{Ipv4AddrPair, Ipv4Header},
+            protocol::Encode,
+        },
+        typenet_utils::{error::TraceableResult, try_ops::TryGet as _},
+    };
 
     /// A pair of IP addresses going from 10.0.0.2 to 10.0.0.1 in the incoming direction.
     pub(super) const IP_PAIR_IN: Ipv4AddrPair<In> =
@@ -118,5 +124,39 @@ mod test_consts {
 
     /// A pair of IP addresses going from 10.0.0.1 to 10.0.0.2 in the outgoing direction.
     #[cfg(test)]
-    pub(super) const IP_PAIR_OUT: Ipv4AddrPair<Out> = IP_PAIR_IN.swapped();
+    pub(super) const IP_PAIR_OUT: Ipv4AddrPair<crate::direction::Out> = IP_PAIR_IN.swapped();
+
+    /// Encodes `msg` into a full incoming IPv4 packet for testing purposes.
+    ///
+    /// This is test only because an incoming message would never be encoded into bytes in
+    /// production.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err` if encoding `msg` results in more than `ETHERNET_MTU` bytes or if arithmetic
+    /// overflow occurs.
+    pub(crate) fn encode_test_pkt(msg: &impl Encode<In>) -> TraceableResult<Vec<u8>> {
+        let mut buf = [0u8; ETHERNET_MTU];
+        msg.write_into(&mut buf[Ipv4Header::REPLY_HDR_LEN..])?;
+
+        let ipv4_hdr =
+            Ipv4Header::test_try_new_incoming(msg.proto(), msg.get_ip_pair(), msg.proto_len()?)?;
+
+        ipv4_hdr.test_write_into_incoming(&mut buf);
+
+        Ok(buf.try_get(..ipv4_hdr.total_len.into())?.to_vec())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use {super::*, pretty_assertions::assert_matches};
+
+    #[test]
+    fn rejects_unsupported_protocol_number() {
+        assert_matches!(
+            Protocol::try_from(2), // IGMP
+            Err(e) if e.to_string().contains("unsupported protocol 2")
+        );
+    }
 }

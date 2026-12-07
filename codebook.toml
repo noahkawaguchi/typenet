@@ -10,6 +10,7 @@ words = [
     "EOF",
     "FHS",
     "IFNAMSIZ",
+    "IGMP",
     "IHL",
     "ISN",
     "MTU",

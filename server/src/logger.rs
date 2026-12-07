@@ -36,6 +36,7 @@ pub fn report_totals(config: &Config) {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+#[cfg_attr(test, derive(Debug))]
 #[repr(u8)]
 pub(crate) enum LogLevel {
     /// No logging to stdout, but unexpected errors are still reported to stderr.
@@ -353,7 +354,33 @@ impl fmt::Display for PktStats {
 
 #[cfg(test)]
 mod tests {
-    use {super::*, pretty_assertions::assert_eq};
+    use {
+        super::*,
+        pretty_assertions::{assert_eq, assert_matches},
+    };
+
+    #[test]
+    fn log_level_parses_each_digit_to_the_level_with_that_value() {
+        for value in 0..=4 {
+            assert_eq!(value.to_string().parse::<LogLevel>().map(u8::from), Ok(value));
+        }
+    }
+
+    #[test]
+    fn log_level_parsing_ignores_surrounding_whitespace() {
+        assert_eq!(" 3\n".parse::<LogLevel>().map(u8::from), Ok(3));
+    }
+
+    #[test]
+    fn log_level_parsing_rejects_anything_but_an_ascii_digit_from_0_to_4() {
+        for s in ["5", "-1", "02", "1 2", "x", "", "  ", "１"] {
+            assert_matches!(
+                s.parse::<LogLevel>(),
+                Err(e) if e.to_string().contains("log level must be"),
+                "{s:?} should be rejected"
+            );
+        }
+    }
 
     #[test]
     fn displays_midnight_as_all_zeros() {

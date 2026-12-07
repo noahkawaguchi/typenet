@@ -74,14 +74,25 @@ impl<'a> UdpDatagram<'a, In> {
 }
 
 impl Encode<Out> for UdpDatagram<'_, Out> {
-    fn write_into(&self, buf: &mut [u8]) -> TraceableResult {
+    fn write_into(&self, buf: &mut [u8]) -> TraceableResult { self.inner_write_into(buf) }
+    fn proto(&self) -> Protocol { Protocol::Udp }
+    fn get_ip_pair(&self) -> Ipv4AddrPair<Out> { self.ip_pair }
+    fn proto_len(&self) -> TraceableResult<u16> { self.inner_proto_len() }
+}
+
+impl<D: Direction> UdpDatagram<'_, D> {
+    /// Copies data from `self` to write the UDP header and payload into `buf`, which could be
+    /// incoming or outgoing.
+    ///
+    /// Incoming is for tests only. Only outgoing should be exposed in production code.
+    fn inner_write_into(&self, buf: &mut [u8]) -> TraceableResult {
         // Source and destination ports, with an unused source port written as zero
         buf.try_get_mut(..2)?
             .copy_from_slice(&self.src_port.map_or_default(Port::to_be_bytes));
         buf.try_get_mut(2..4)?
             .copy_from_slice(&self.dst_port.to_be_bytes());
 
-        let udp_len = self.proto_len()?;
+        let udp_len = self.inner_proto_len()?;
         buf.try_get_mut(4..6)?
             .copy_from_slice(&udp_len.to_be_bytes());
 
@@ -95,7 +106,7 @@ impl Encode<Out> for UdpDatagram<'_, Out> {
         buf.try_get_mut(6..8)?.copy_from_slice(&[0x00, 0x00]);
 
         let udp_cksum =
-            pseudo_hdr_cksum(buf.try_get(..udp_len.into())?, self.ip_pair, self.proto())?;
+            pseudo_hdr_cksum(buf.try_get(..udp_len.into())?, self.ip_pair, Protocol::Udp)?;
 
         // A computed checksum of 0 must be transmitted as 0xFFFF because a checksum field of all
         // zeros means the sender chose not to compute one (RFC 768, RFC 1122, Section 4.1.3.4).
@@ -105,11 +116,7 @@ impl Encode<Out> for UdpDatagram<'_, Out> {
         Ok(())
     }
 
-    fn proto(&self) -> Protocol { Protocol::Udp }
-
-    fn get_ip_pair(&self) -> Ipv4AddrPair<Out> { self.ip_pair }
-
-    fn proto_len(&self) -> TraceableResult<u16> {
+    fn inner_proto_len(&self) -> TraceableResult<u16> {
         // UDP length: fixed UDP header length (8 bytes) + length of echo payload
         UDP_HDR_LEN.try_add(self.payload.len().try_into()?)
     }
@@ -142,10 +149,28 @@ mod tests {
         crate::{
             ETHERNET_MTU,
             application::{ShoutingTestApp, TestApp},
-            protocol::test_consts::{IP_PAIR_IN, IP_PAIR_OUT},
+            protocol::test_utils::{IP_PAIR_IN, IP_PAIR_OUT},
         },
         pretty_assertions::{assert_eq, assert_matches},
     };
+
+    impl UdpDatagram<'_, In> {
+        /// A datagram from client port 1234 to server port 53 carrying the payload `"Hello!!!"`,
+        /// which should generate a reply.
+        pub(crate) const CLIENT_DGRAM: Self = Self {
+            ip_pair: IP_PAIR_IN,
+            src_port: Some(Port::comptime_new::<1234>()),
+            dst_port: Port::comptime_new::<53>(),
+            payload: Cow::Borrowed(b"Hello!!!"),
+        };
+    }
+
+    impl Encode<In> for UdpDatagram<'_, In> {
+        fn write_into(&self, buf: &mut [u8]) -> TraceableResult { self.inner_write_into(buf) }
+        fn proto(&self) -> Protocol { Protocol::Udp }
+        fn get_ip_pair(&self) -> Ipv4AddrPair<In> { self.ip_pair }
+        fn proto_len(&self) -> TraceableResult<u16> { self.inner_proto_len() }
+    }
 
     #[test]
     fn correctly_parses_valid_datagram() -> TraceableResult {

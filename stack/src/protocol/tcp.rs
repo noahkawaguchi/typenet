@@ -332,7 +332,7 @@ mod tests {
                         LastAck, SynReceived, SyncedState, TcpState, WindowState,
                     },
                 },
-                test_consts::{IP_PAIR_IN, IP_PAIR_OUT},
+                test_utils::{IP_PAIR_IN, IP_PAIR_OUT},
             },
         },
         pretty_assertions::assert_matches,

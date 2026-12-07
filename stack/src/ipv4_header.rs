@@ -325,7 +325,7 @@ mod tests {
     }
 
     #[test]
-    fn parsing_fails_if_not_ipv4() {
+    fn parsing_fails_if_ipv6() {
         #[rustfmt::skip]
         const DATA: [u8; 24] = [
             0x60, 0x00, 0x00, 0x00,  // Version 6 (IPv6), not 4
@@ -337,6 +337,20 @@ mod tests {
         ];
 
         assert_matches!(Ipv4Header::parse(&DATA), Err(e) if e.to_string().contains("IPv6"));
+    }
+
+    #[test]
+    fn parsing_fails_if_neither_ipv4_nor_ipv6() {
+        #[rustfmt::skip]
+        const DATA: [u8; 20] = [
+            0x55, 0x00, 0x00, 0x3C,  // Version 5 (unassigned), IHL 5, TOS 0, Total Length 60
+            0x1C, 0x46, 0x40, 0x00,  // ID, Flags, Fragment Offset
+            0x40, 0x06, 0x96, 0x4D,  // TTL 64, Protocol 6 (TCP), Checksum
+            192, 168, 1, 100,        // Source IP: 192.168.1.100
+            172, 16, 10, 12,         // Dest IP: 172.16.10.12
+        ];
+
+        assert_matches!(Ipv4Header::parse(&DATA), Err(e) if e.to_string().contains("IP version 5"));
     }
 
     #[test]

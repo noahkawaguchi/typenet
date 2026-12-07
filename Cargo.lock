@@ -517,6 +517,7 @@ dependencies = [
 name = "typenet-loadgen"
 version = "0.1.0"
 dependencies = [
+ "pretty_assertions",
  "typenet-utils",
 ]
 
