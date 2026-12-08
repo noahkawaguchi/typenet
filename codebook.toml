@@ -22,6 +22,7 @@ words = [
     "PSH",
     "SEG",
     "Swatinem",
+    "TOCTOU",
     "TUNSETIFF",
     "UDP",
     "URG",
