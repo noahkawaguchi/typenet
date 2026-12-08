@@ -301,7 +301,7 @@ mod tests {
                 engine.handle_shutdown(Instant::now())?,
                 ShutdownOutcome::NothingToDrain { to_send: Vec::new() }
             );
-            assert!(engine.shutdown_deadline.is_none());
+            assert_eq!(engine.shutdown_deadline, None);
 
             Ok(())
         }
@@ -316,7 +316,7 @@ mod tests {
                     to_send: vec![TcpSegment::SERVER_RST_ACK_ABORTING_SYN_RCV.try_into()?]
                 }
             );
-            assert!(engine.shutdown_deadline.is_none());
+            assert_eq!(engine.shutdown_deadline, None);
 
             Ok(())
         }
