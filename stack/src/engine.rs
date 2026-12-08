@@ -228,7 +228,7 @@ mod tests {
 
             assert_matches!(
                 test_engine(TcpConnections::default()).handle_packet(&bytes),
-                Ok(PacketOutcome { reply: Some(_), .. })
+                Ok(PacketOutcome { reply: Some(_), incoming: _ })
             );
 
             Ok(())
@@ -240,7 +240,7 @@ mod tests {
 
             assert_matches!(
                 test_engine(TcpConnections::default().with_syn_rcv()).handle_packet(&bytes),
-                Ok(PacketOutcome { reply: None, .. })
+                Ok(PacketOutcome { reply: None, incoming: _ })
             );
 
             Ok(())
@@ -252,7 +252,7 @@ mod tests {
 
             assert_matches!(
                 test_engine(TcpConnections::default()).handle_packet(&bytes),
-                Ok(PacketOutcome { reply: Some(_), .. })
+                Ok(PacketOutcome { reply: Some(_), incoming: _ })
             );
 
             Ok(())
@@ -264,7 +264,7 @@ mod tests {
 
             assert_matches!(
                 test_engine(TcpConnections::default()).handle_packet(&bytes),
-                Ok(PacketOutcome { reply: Some(_), .. })
+                Ok(PacketOutcome { reply: Some(_), incoming: _ })
             );
 
             Ok(())
