@@ -35,6 +35,7 @@ pub enum PollOutcome {
 /// Returns `Err` for errors from the `poll()` syscall. Specifically, if a signal is caught while
 /// blocked and `SA_RESTART` is not set, returns `Err` with `io::ErrorKind::Interrupted`.
 #[expect(unsafe_code, reason = "libc syscall to poll for fd readiness")]
+#[expect(clippy::disallowed_methods, reason = "`as_raw_fd` necessary for FFI")]
 pub fn readable(
     read_fd: impl AsFd,
     shutdown_fd: Option<BorrowedFd<'_>>,
