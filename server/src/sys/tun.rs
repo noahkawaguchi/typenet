@@ -91,11 +91,7 @@ const fn u8_to_c_char(b: u8) -> libc::c_char { b as libc::c_char }
 
 #[cfg(test)]
 mod tests {
-    use {
-        super::*,
-        crate::config::Config,
-        pretty_assertions::{assert_matches, assert_ne},
-    };
+    use {super::*, crate::config::Config, pretty_assertions::assert_matches};
 
     #[test]
     fn errors_for_nonexistent_tun_with_valid_name() {
@@ -132,9 +128,14 @@ mod tests {
         let tun_name = Config::load()?.tun_name;
 
         let first = attach(&tun_name)?;
-        let second = attach(&tun_name)?;
 
-        assert_ne!(first.as_raw_fd(), second.as_raw_fd());
+        assert_matches!(
+            attach(&tun_name),
+            Ok(_),
+            "TUN should allow attaching a second queue while the first is still attached"
+        );
+
+        drop(first);
 
         Ok(())
     }
