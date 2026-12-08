@@ -155,6 +155,7 @@ Ensure the following toolchain is installed:
 - The command runner [Just](https://github.com/casey/just)
 - _Likely already installed_: `telnet`, `nc`/`netcat`, `ping`, and `tc`
 - _Optional, used for generating test coverage reports_: [`cargo-llvm-cov`](https://github.com/taiki-e/cargo-llvm-cov)
+- _Development only, used for linting_: [ast-grep](https://github.com/ast-grep/ast-grep)
 - _Development only, used for spell checking_: [Codebook](https://github.com/blopker/codebook)
 - _Development only, used for formatting_: install nightly Rust using `rustup toolchain install nightly`
 

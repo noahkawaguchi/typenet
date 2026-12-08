@@ -279,9 +279,10 @@ cov *ARGS: tun
 # Generate HTML test coverage report (in `reports/coverage/html`) and open in browser
 cov-open: (cov f"--open --output-dir '{{ reports-dir }}/coverage'")
 
-# Lint with Clippy, denying warnings
+# Lint with Clippy (denying warnings) and ast-grep (all rules set to error severity)
 lint:
     CARGO_BUILD_WARNINGS=deny cargo clippy {{ everything-flags }}
+    ast-grep test && ast-grep scan --error
 
 # Check formatting
 fmt-check:

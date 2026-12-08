@@ -33,6 +33,7 @@
               ];
             })
 
+            ast-grep
             cargo-llvm-cov
             codebook
             inetutils
