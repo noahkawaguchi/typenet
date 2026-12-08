@@ -45,7 +45,7 @@ pub fn readable(
         libc::pollfd { fd: read_fd.as_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 },
         libc::pollfd {
             // A negative `fd` is ignored by `poll()`, with `revents` left at 0
-            fd: shutdown_fd.map_or(-1, |sfd| sfd.as_raw_fd()),
+            fd: shutdown_fd.map_or(-1, |fd| fd.as_raw_fd()),
             events: libc::POLLIN,
             revents: 0,
         },
