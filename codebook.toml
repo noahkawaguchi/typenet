@@ -24,6 +24,7 @@ words = [
     "Swatinem",
     "TOCTOU",
     "TUNSETIFF",
+    "Tombi",
     "UDP",
     "URG",
     "WND",
@@ -112,11 +113,6 @@ words = [
     "wireshark",
     "xzf",
 ]
-ignore_paths = [
-    "Cargo.lock",
-    "flake.lock",
-]
-ignore_patterns = [
-    '\b[a-fA-F0-9]{64}\b',
-    '\b0x[a-fA-F0-9_]{4,9}\b',
-]
+
+ignore_paths    = ["Cargo.lock", "flake.lock"]
+ignore_patterns = ['\b0x[a-fA-F0-9_]{4,9}\b']  # 4- to 8-digit hex literals

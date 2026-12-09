@@ -40,6 +40,7 @@
             iproute2
             just
             netcat
+            tombi
           ];
         };
       in
