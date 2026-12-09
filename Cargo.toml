@@ -59,7 +59,7 @@ redundant_type_annotations = "warn"
 unnecessary_self_imports   = "warn"
 
 [workspace.lints.rust]
-unsafe_code = "deny"
+unsafe_code = "deny" # Necessary for `libc` FFI
 
 closure_returning_async_block = "warn"
 redundant_imports             = "warn"
