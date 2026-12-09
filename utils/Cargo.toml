@@ -3,11 +3,11 @@ name              = "typenet-utils"
 version.workspace = true
 edition.workspace = true
 
-[dev-dependencies]
-pretty_assertions.workspace = true
-
 [features]
 test-utils = []
+
+[dev-dependencies]
+pretty_assertions.workspace = true
 
 [lints]
 workspace = true

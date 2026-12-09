@@ -3,6 +3,10 @@ name              = "typenet-stack"
 version.workspace = true
 edition.workspace = true
 
+[features]
+bench-internals = [] # Used for compiling/exposing some internals only in benchmarks
+test-utils      = []
+
 [[bench]]
 harness           = false
 name              = "checksum"
@@ -15,10 +19,6 @@ typenet-utils.path = "../utils"
 criterion.workspace         = true
 pretty_assertions.workspace = true
 typenet-utils               = { path = "../utils", features = ["test-utils"] }
-
-[features]
-bench-internals = [] # Used for compiling/exposing some internals only in benchmarks
-test-utils      = []
 
 [lints]
 workspace = true

@@ -28,6 +28,7 @@ const IFRU_FLAGS: libc::c_short = (IFF_TUN | IFF_NO_PI | IFF_MULTI_QUEUE) as lib
 ///
 /// Returns `Err` if the device does not exist or could not be attached to.
 #[expect(unsafe_code, reason = "libc FFI to attach to TUN device")]
+#[expect(clippy::disallowed_methods, reason = "`as_raw_fd` necessary for FFI")]
 pub fn attach(device_name: &str) -> TraceableResult<File> {
     // The interface must already exist, otherwise the `ioctl()` syscall below will try to create it
     // and fail with permission denied.
@@ -90,11 +91,7 @@ const fn u8_to_c_char(b: u8) -> libc::c_char { b as libc::c_char }
 
 #[cfg(test)]
 mod tests {
-    use {
-        super::*,
-        crate::config::Config,
-        pretty_assertions::{assert_matches, assert_ne},
-    };
+    use {super::*, crate::config::Config, pretty_assertions::assert_matches};
 
     #[test]
     fn errors_for_nonexistent_tun_with_valid_name() {
@@ -131,9 +128,14 @@ mod tests {
         let tun_name = Config::load()?.tun_name;
 
         let first = attach(&tun_name)?;
-        let second = attach(&tun_name)?;
 
-        assert_ne!(first.as_raw_fd(), second.as_raw_fd());
+        assert_matches!(
+            attach(&tun_name),
+            Ok(_),
+            "TUN should allow attaching a second queue while the first is still attached"
+        );
+
+        drop(first);
 
         Ok(())
     }

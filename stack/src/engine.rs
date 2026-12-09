@@ -228,7 +228,7 @@ mod tests {
 
             assert_matches!(
                 test_engine(TcpConnections::default()).handle_packet(&bytes),
-                Ok(PacketOutcome { reply: Some(_), .. })
+                Ok(PacketOutcome { reply: Some(_), incoming: _ })
             );
 
             Ok(())
@@ -240,7 +240,7 @@ mod tests {
 
             assert_matches!(
                 test_engine(TcpConnections::default().with_syn_rcv()).handle_packet(&bytes),
-                Ok(PacketOutcome { reply: None, .. })
+                Ok(PacketOutcome { reply: None, incoming: _ })
             );
 
             Ok(())
@@ -252,7 +252,7 @@ mod tests {
 
             assert_matches!(
                 test_engine(TcpConnections::default()).handle_packet(&bytes),
-                Ok(PacketOutcome { reply: Some(_), .. })
+                Ok(PacketOutcome { reply: Some(_), incoming: _ })
             );
 
             Ok(())
@@ -264,7 +264,7 @@ mod tests {
 
             assert_matches!(
                 test_engine(TcpConnections::default()).handle_packet(&bytes),
-                Ok(PacketOutcome { reply: Some(_), .. })
+                Ok(PacketOutcome { reply: Some(_), incoming: _ })
             );
 
             Ok(())
@@ -301,7 +301,7 @@ mod tests {
                 engine.handle_shutdown(Instant::now())?,
                 ShutdownOutcome::NothingToDrain { to_send: Vec::new() }
             );
-            assert!(engine.shutdown_deadline.is_none());
+            assert_eq!(engine.shutdown_deadline, None);
 
             Ok(())
         }
@@ -316,7 +316,7 @@ mod tests {
                     to_send: vec![TcpSegment::SERVER_RST_ACK_ABORTING_SYN_RCV.try_into()?]
                 }
             );
-            assert!(engine.shutdown_deadline.is_none());
+            assert_eq!(engine.shutdown_deadline, None);
 
             Ok(())
         }

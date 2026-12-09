@@ -35,6 +35,7 @@ pub enum PollOutcome {
 /// Returns `Err` for errors from the `poll()` syscall. Specifically, if a signal is caught while
 /// blocked and `SA_RESTART` is not set, returns `Err` with `io::ErrorKind::Interrupted`.
 #[expect(unsafe_code, reason = "libc syscall to poll for fd readiness")]
+#[expect(clippy::disallowed_methods, reason = "`as_raw_fd` necessary for FFI")]
 pub fn readable(
     read_fd: impl AsFd,
     shutdown_fd: Option<BorrowedFd<'_>>,
@@ -45,7 +46,7 @@ pub fn readable(
         libc::pollfd { fd: read_fd.as_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 },
         libc::pollfd {
             // A negative `fd` is ignored by `poll()`, with `revents` left at 0
-            fd: shutdown_fd.map_or(-1, |sfd| sfd.as_raw_fd()),
+            fd: shutdown_fd.map_or(-1, |fd| fd.as_raw_fd()),
             events: libc::POLLIN,
             revents: 0,
         },
