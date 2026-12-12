@@ -109,6 +109,17 @@ impl<A: Application> Engine<A> {
             .map(TryFrom::try_from)
     }
 
+    /// Immediately removes all connections, returning a RST for each connection that needs one so
+    /// that peers are not left with half-open connections.
+    pub fn abort_all(
+        &mut self,
+    ) -> impl Iterator<Item = TraceableResult<Ipv4Packet<'static, Out>>> + use<A> {
+        self.tcp_connections
+            .abort_all()
+            .into_iter()
+            .map(TryFrom::try_from)
+    }
+
     /// Decides how to react to a shutdown signal at time `now`. If not already draining, initiates
     /// active close of all established connections and aborts all connections still mid-handshake.
     ///
@@ -287,6 +298,35 @@ mod tests {
             );
 
             Ok(())
+        }
+    }
+
+    mod abort_all {
+        use {super::*, pretty_assertions::assert_eq};
+
+        #[test]
+        fn forwards_rst_from_tcp_connections_and_leaves_no_connections() -> TraceableResult {
+            let mut engine = test_engine(TcpConnections::default().after_handshake());
+            engine.handle_shutdown(Instant::now())?; // -> FIN-WAIT-1, draining
+
+            assert_eq!(
+                engine.abort_all().collect::<TraceableResult<Vec<_>>>()?,
+                [TcpSegment::SERVER_RST_ABORTING_FIN_WAIT_1.try_into()?]
+            );
+            assert_eq!(engine.connection_count(), 0);
+            assert!(engine.draining_complete(), "nothing should be left closing after abort");
+
+            Ok(())
+        }
+
+        #[test]
+        fn no_connections_forwards_nothing() {
+            assert_eq!(
+                test_engine(TcpConnections::default())
+                    .abort_all()
+                    .collect::<TraceableResult<_>>(),
+                Ok(Vec::new())
+            );
         }
     }
 
