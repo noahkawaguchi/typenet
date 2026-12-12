@@ -4,9 +4,12 @@ use {
         application::Application,
         direction::{In, Out},
         ipv4_packet::Ipv4Packet,
-        protocol::tcp::TcpConnections,
+        protocol::tcp::{TcpConnections, TcpSegment},
     },
-    std::time::{Duration, Instant},
+    std::{
+        time::{Duration, Instant},
+        vec,
+    },
     typenet_utils::{error::TraceableResult, try_ops::TryAdd as _},
 };
 
@@ -32,6 +35,34 @@ pub enum ShutdownOutcome {
     /// closing, but some may have been aborted with segments that still need to be sent.
     NothingToDrain { to_send: Vec<Ipv4Packet<'static, Out>> },
 }
+
+/// Outgoing TCP segments, each wrapped in an IPv4 packet only as it is iterated over.
+///
+/// All connection state changes are complete by the time `Self` exists, so stopping early or at a
+/// failed conversion never leaves connection state partially updated.
+#[cfg_attr(test, derive(Debug))]
+pub struct OutgoingTcpPkts(vec::IntoIter<TcpSegment<Out>>);
+
+impl OutgoingTcpPkts {
+    pub(crate) fn new(segments: Vec<TcpSegment<Out>>) -> Self { Self(segments.into_iter()) }
+}
+
+impl Iterator for OutgoingTcpPkts {
+    type Item = TraceableResult<Ipv4Packet<'static, Out>>;
+
+    fn next(&mut self) -> Option<Self::Item> { self.0.next().map(TryFrom::try_from) }
+
+    fn size_hint(&self) -> (usize, Option<usize>) { self.0.size_hint() }
+}
+
+#[cfg(test)]
+impl PartialEq for OutgoingTcpPkts {
+    /// Compares only the segments not yet iterated over.
+    fn eq(&self, other: &Self) -> bool { self.0.as_slice() == other.0.as_slice() }
+}
+
+#[cfg(test)]
+impl Eq for OutgoingTcpPkts {}
 
 /// Owns all protocol state (currently just TCP connections) and decision logic, independent of any
 /// I/O.
@@ -100,24 +131,14 @@ impl<A: Application> Engine<A> {
 
     /// Returns all segments due for retransmission, updating their retry counts and deadlines or
     /// dropping the connection entirely if retries are exhausted.
-    pub fn make_retransmissions(
-        &mut self,
-    ) -> impl Iterator<Item = TraceableResult<Ipv4Packet<'static, Out>>> + use<A> {
-        self.tcp_connections
-            .make_retransmissions()
-            .into_iter()
-            .map(TryFrom::try_from)
+    pub fn make_retransmissions(&mut self) -> OutgoingTcpPkts {
+        OutgoingTcpPkts::new(self.tcp_connections.make_retransmissions())
     }
 
     /// Immediately removes all connections, returning a RST for each connection that needs one so
     /// that peers are not left with half-open connections.
-    pub fn abort_all(
-        &mut self,
-    ) -> impl Iterator<Item = TraceableResult<Ipv4Packet<'static, Out>>> + use<A> {
-        self.tcp_connections
-            .abort_all()
-            .into_iter()
-            .map(TryFrom::try_from)
+    pub fn abort_all(&mut self) -> OutgoingTcpPkts {
+        OutgoingTcpPkts::new(self.tcp_connections.abort_all())
     }
 
     /// Decides how to react to a shutdown signal at time `now`. If not already draining, initiates
@@ -279,6 +300,47 @@ mod tests {
             );
 
             Ok(())
+        }
+    }
+
+    mod outgoing_tcp_pkts {
+        use {
+            super::*,
+            pretty_assertions::{assert_eq, assert_ne},
+        };
+
+        #[test]
+        fn converts_each_segment_into_an_ipv4_packet_in_order() -> TraceableResult {
+            let pkts = OutgoingTcpPkts::new(vec![
+                TcpSegment::SERVER_SYN_ACK,
+                TcpSegment::SERVER_FIN_ACK_INITIATING_CLOSE,
+            ]);
+
+            assert_eq!(pkts.size_hint(), (2, Some(2)));
+
+            assert_eq!(
+                pkts.collect::<TraceableResult<Vec<_>>>()?,
+                [
+                    TcpSegment::SERVER_SYN_ACK.try_into()?,
+                    TcpSegment::SERVER_FIN_ACK_INITIATING_CLOSE.try_into()?
+                ]
+            );
+
+            Ok(())
+        }
+
+        #[test]
+        fn equality_compares_only_segments_not_yet_iterated_over() {
+            let mut partly_consumed = OutgoingTcpPkts::new(vec![
+                TcpSegment::SERVER_SYN_ACK,
+                TcpSegment::SERVER_FIN_ACK_INITIATING_CLOSE,
+            ]);
+
+            let remaining = OutgoingTcpPkts::new(vec![TcpSegment::SERVER_FIN_ACK_INITIATING_CLOSE]);
+
+            assert_ne!(partly_consumed, remaining);
+            partly_consumed.next();
+            assert_eq!(partly_consumed, remaining);
         }
     }
 
