@@ -13,7 +13,7 @@ use {
     typenet_stack::{
         ETHERNET_MTU,
         direction::Out,
-        engine::{Engine, ShutdownOutcome},
+        engine::{Engine, OutgoingTcpPkts, ShutdownOutcome},
         ipv4_packet::Ipv4Packet,
     },
     typenet_utils::{error::TraceableResult, try_ops::TryGet as _},
@@ -219,7 +219,7 @@ where
                 self.logger
                     .server_info("shutdown signal received, closing connections...")?;
 
-                self.send_shutdown_pkts(to_send.into_iter().map(Ok))?;
+                self.send_shutdown_pkts(to_send)?;
 
                 false
             }
@@ -229,7 +229,7 @@ where
                     "shutdown signal received with no connections to drain, exiting",
                 )?;
 
-                self.send_shutdown_pkts(to_send.into_iter().map(Ok))?;
+                self.send_shutdown_pkts(to_send)?;
 
                 true
             }
@@ -238,10 +238,7 @@ where
 
     /// Sends and logs each packet in `to_send`, none of which are replies to incoming packets or
     /// retransmissions. Stops at the first `Err`, whether from `to_send` itself or from sending.
-    fn send_shutdown_pkts<'a>(
-        &mut self,
-        to_send: impl IntoIterator<Item = TraceableResult<Ipv4Packet<'a, Out>>>,
-    ) -> TraceableResult {
+    fn send_shutdown_pkts(&mut self, to_send: OutgoingTcpPkts) -> TraceableResult {
         for pkt_res in to_send {
             let pkt = pkt_res?;
             self.send_pkt(&pkt)?;

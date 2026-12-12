@@ -29,11 +29,11 @@ pub enum ShutdownOutcome {
 
     /// This was the first call to result in active close, and at least one connection is still
     /// closing.
-    BeganDraining { to_send: Vec<Ipv4Packet<'static, Out>> },
+    BeganDraining { to_send: OutgoingTcpPkts },
 
     /// This was the first call to result in active close, and no connection needed to finish
     /// closing, but some may have been aborted with segments that still need to be sent.
-    NothingToDrain { to_send: Vec<Ipv4Packet<'static, Out>> },
+    NothingToDrain { to_send: OutgoingTcpPkts },
 }
 
 /// Outgoing TCP segments, each wrapped in an IPv4 packet only as it is iterated over.
@@ -146,17 +146,12 @@ impl<A: Application> Engine<A> {
     ///
     /// # Errors
     ///
-    /// Returns `Err` for arithmetic overflow in packet lengths or the shutdown timer.
+    /// Returns `Err` for arithmetic overflow in the shutdown timer.
     pub fn handle_shutdown(&mut self, now: Instant) -> TraceableResult<ShutdownOutcome> {
         Ok(if let Some(deadline) = self.shutdown_deadline {
             ShutdownOutcome::AlreadyDraining { time_left: deadline.saturating_duration_since(now) }
         } else {
-            let to_send = self
-                .tcp_connections
-                .close_all()
-                .into_iter()
-                .map(TryFrom::try_from)
-                .collect::<TraceableResult<_>>()?;
+            let to_send = OutgoingTcpPkts::new(self.tcp_connections.close_all());
 
             if self.tcp_connections.closing_in_progress() {
                 self.shutdown_deadline = Some(now.try_add(self.shutdown_grace_period)?);
@@ -401,7 +396,7 @@ mod tests {
 
             assert_eq!(
                 engine.handle_shutdown(Instant::now())?,
-                ShutdownOutcome::NothingToDrain { to_send: Vec::new() }
+                ShutdownOutcome::NothingToDrain { to_send: OutgoingTcpPkts::new(Vec::new()) }
             );
             assert_eq!(engine.shutdown_deadline, None);
 
@@ -415,7 +410,9 @@ mod tests {
             assert_eq!(
                 engine.handle_shutdown(Instant::now())?,
                 ShutdownOutcome::NothingToDrain {
-                    to_send: vec![TcpSegment::SERVER_RST_ACK_ABORTING_SYN_RCV.try_into()?]
+                    to_send: OutgoingTcpPkts::new(vec![
+                        TcpSegment::SERVER_RST_ACK_ABORTING_SYN_RCV
+                    ])
                 }
             );
             assert_eq!(engine.shutdown_deadline, None);
@@ -431,7 +428,9 @@ mod tests {
             assert_eq!(
                 engine.handle_shutdown(now)?,
                 ShutdownOutcome::BeganDraining {
-                    to_send: vec![TcpSegment::SERVER_FIN_ACK_INITIATING_CLOSE.try_into()?]
+                    to_send: OutgoingTcpPkts::new(vec![
+                        TcpSegment::SERVER_FIN_ACK_INITIATING_CLOSE
+                    ])
                 }
             );
 
