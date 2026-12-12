@@ -305,6 +305,7 @@ mod tests {
     mod data;
     mod establish;
     mod flow_control;
+    mod issue_abort;
     mod listen;
     mod parse;
     mod passive_close;
