@@ -35,9 +35,14 @@ fn poll_timeout_reflects_shutdown_deadline_across_a_real_run() -> TraceableResul
         "no timeout before the interrupt, then a zero timeout once draining begins"
     );
 
-    let [write] = device.write_history() else { return Err("expected exactly one write".into()) };
+    let [fin_ack, rst] = device.write_history() else {
+        return Err(
+            "the initial FIN-ACK and the RST aborting the connection should be written".into()
+        );
+    };
 
-    assert_eq!(TcpSegment::decode_test_pkt(write)?, TcpSegment::SERVER_FIN_ACK_INITIATING_CLOSE);
+    assert_eq!(TcpSegment::decode_test_pkt(fin_ack)?, TcpSegment::SERVER_FIN_ACK_INITIATING_CLOSE);
+    assert_eq!(TcpSegment::decode_test_pkt(rst)?, TcpSegment::SERVER_RST_ABORTING_FIN_WAIT_1);
 
     Ok(())
 }
@@ -116,6 +121,37 @@ fn exits_once_connections_finish_closing() -> TraceableResult {
         TcpSegment::decode_test_pkt(final_ack)?,
         TcpSegment::SERVER_FINAL_ACK_COMPLETING_CLOSE
     );
+
+    Ok(())
+}
+
+#[test]
+fn grace_period_elapsing_aborts_remaining_connections() -> TraceableResult {
+    // The interrupt begins active close (FIN-ACK sent -> FIN-WAIT-1), and the peer never responds.
+    // Once the grace period elapses, the connection should be aborted with a RST rather than
+    // silently abandoned, leaving the peer with a half-open connection. The poll script has nothing
+    // after the timeout, so polling again instead of exiting would return `Err`.
+
+    let poll =
+        MockPoll::with_results([Err(io::ErrorKind::Interrupted.into()), Ok(PollOutcome::Timeout)]);
+    let mut device = MockDevice::with_read_results([])?;
+
+    run_test_server(
+        TcpConnections::default().after_handshake(),
+        &mut device,
+        |_, _, _| poll.next(),
+        || true,
+        IMMEDIATE_GRACE_PERIOD,
+    )?;
+
+    let [fin_ack, rst] = device.write_history() else {
+        return Err(
+            "the initial FIN-ACK and the RST aborting the connection should be written".into()
+        );
+    };
+
+    assert_eq!(TcpSegment::decode_test_pkt(fin_ack)?, TcpSegment::SERVER_FIN_ACK_INITIATING_CLOSE);
+    assert_eq!(TcpSegment::decode_test_pkt(rst)?, TcpSegment::SERVER_RST_ABORTING_FIN_WAIT_1);
 
     Ok(())
 }

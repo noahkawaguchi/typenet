@@ -119,12 +119,16 @@ where
                     }
                 }
 
-                // Grace period ended with connections left -> forcefully exit
+                // Grace period ended with connections left -> abort them and forcefully exit
                 Ok(PollOutcome::Timeout) if self.engine.grace_period_elapsed(Instant::now()) => {
                     self.logger.server_info(format_args!(
-                        "grace period elapsed with {} remaining connection(s), exiting",
+                        "grace period elapsed with {} remaining connection(s), aborting and \
+                         forcefully exiting",
                         self.engine.connection_count()
                     ))?;
+
+                    let resets = self.engine.abort_all();
+                    self.send_shutdown_pkts(resets)?;
 
                     break Ok(());
                 }
@@ -215,7 +219,7 @@ where
                 self.logger
                     .server_info("shutdown signal received, closing connections...")?;
 
-                self.send_shutdown_pkts(to_send)?;
+                self.send_shutdown_pkts(to_send.into_iter().map(Ok))?;
 
                 false
             }
@@ -225,7 +229,7 @@ where
                     "shutdown signal received with no connections to drain, exiting",
                 )?;
 
-                self.send_shutdown_pkts(to_send)?;
+                self.send_shutdown_pkts(to_send.into_iter().map(Ok))?;
 
                 true
             }
@@ -233,9 +237,13 @@ where
     }
 
     /// Sends and logs each packet in `to_send`, none of which are replies to incoming packets or
-    /// retransmissions.
-    fn send_shutdown_pkts(&mut self, to_send: Vec<Ipv4Packet<Out>>) -> TraceableResult {
-        for pkt in to_send {
+    /// retransmissions. Stops at the first `Err`, whether from `to_send` itself or from sending.
+    fn send_shutdown_pkts<'a>(
+        &mut self,
+        to_send: impl IntoIterator<Item = TraceableResult<Ipv4Packet<'a, Out>>>,
+    ) -> TraceableResult {
+        for pkt_res in to_send {
+            let pkt = pkt_res?;
             self.send_pkt(&pkt)?;
             self.logger.non_reply_transmission(&pkt, false)?;
         }
