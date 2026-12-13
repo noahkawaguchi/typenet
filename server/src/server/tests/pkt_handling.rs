@@ -15,7 +15,7 @@ fn malformed_pkt_is_skipped_without_propagating_or_writing() -> TraceableResult 
             TcpConnections::default(),
             &mut device,
             |_, _, _| poll.next(),
-            || true,
+            || ShutdownStage::Graceful,
             IMMEDIATE_GRACE_PERIOD,
         ),
         Ok(()),
@@ -44,7 +44,7 @@ fn valid_syn_producing_a_reply_is_sent() -> TraceableResult {
             TcpConnections::default(),
             &mut device,
             |_, _, _| poll.next(),
-            || false,
+            || ShutdownStage::Running,
             ONE_YEAR_GRACE_PERIOD,
         ),
         Err(e) if e.to_string().contains(MESSAGE)
@@ -74,7 +74,7 @@ fn valid_ack_completing_handshake_produces_no_reply() -> TraceableResult {
             TcpConnections::default().with_syn_rcv(),
             &mut device,
             |_, _, _| poll.next(),
-            || false,
+            || ShutdownStage::Running,
             ONE_YEAR_GRACE_PERIOD,
         ),
         Err(e) if e.to_string().contains(MESSAGE)

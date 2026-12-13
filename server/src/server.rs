@@ -3,7 +3,7 @@ use {
         application::ServerApp,
         config::Config,
         logger::Logger,
-        sys::{poll::PollOutcome, time::LocalClock},
+        sys::{ShutdownStage, poll::PollOutcome, time::LocalClock},
     },
     std::{
         io::{self, Read, Write},
@@ -22,9 +22,12 @@ use {
 /// Reads and writes IPv4 packets to and from `device`, maintaining TCP connection state, responding
 /// to payloads as necessary, and logging processed data if and how the log level allows.
 ///
-/// When polling `device` with `poll_readable` is interrupted or returns [`PollOutcome::Shutdown`]
-/// and `shutdown_check` returns `true`, actively closes all established TCP connections and waits
-/// up to `config.grace_period` for them to finish before returning.
+/// When polling `device` with `poll_readable` is interrupted or returns [`PollOutcome::Shutdown`],
+/// reacts according to the stage `shutdown_check` returns. At [`ShutdownStage::Graceful`],
+/// actively closes all established TCP connections and waits up to `config.grace_period` for them
+/// to finish before returning. At [`ShutdownStage::Forced`], aborts all remaining connections and
+/// returns immediately. The `bool` passed to `poll_readable` is whether graceful shutdown has
+/// already begun on this thread.
 ///
 /// Maintains its own logger identified by `worker_id` with timestamps read from `clock`.
 ///
@@ -43,7 +46,7 @@ pub fn run<D, P, S>(
 where
     D: Read + Write + AsFd,
     P: Fn(&D, Option<Duration>, bool) -> io::Result<PollOutcome>,
-    S: Fn() -> bool,
+    S: Fn() -> ShutdownStage,
 {
     let mut logger = Logger::new(config.log_level, clock, worker_id);
 
@@ -78,10 +81,11 @@ struct Server<'a, D, P, S> {
     poll_readable: P,
     shutdown_check: S,
 
-    /// Whether this thread has already reacted to a shutdown signal at least once. Used to stop
-    /// polling the shutdown eventfd after this thread has become aware of shutdown, because
-    /// otherwise the `poll()` call would always return immediately saying the shutdown eventfd is
-    /// readable and the loop would spin.
+    /// Whether this thread has already begun graceful shutdown. Used to switch from polling the
+    /// shutdown eventfd to polling the force eventfd.
+    ///
+    /// (The shutdown eventfd stays readable forever, so continuing to poll it would make `poll()`
+    /// always return immediately and the loop would spin.)
     draining: bool,
 }
 
@@ -89,7 +93,7 @@ impl<D, P, S> Server<'_, D, P, S>
 where
     D: Read + Write + AsFd,
     P: Fn(&D, Option<Duration>, bool) -> io::Result<PollOutcome>,
-    S: Fn() -> bool,
+    S: Fn() -> ShutdownStage,
 {
     fn run(&mut self) -> TraceableResult {
         let mut read_buf = [0u8; ETHERNET_MTU];
@@ -98,39 +102,29 @@ where
             match (self.poll_readable)(
                 self.device,
                 self.engine.poll_timeout(Instant::now()),
-                !self.draining,
+                self.draining,
             ) {
-                // If `poll()` was interrupted and returned `EINTR`, check if a shutdown signal has
-                // been received
+                // If `poll()` was interrupted and returned `EINTR`, react to whatever shutdown
+                // stage has been reached, re-polling if that doesn't lead to an exit
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {
-                    if (self.shutdown_check)() && self.handle_shutdown_interrupt(Instant::now())? {
+                    if self.handle_shutdown_interrupt(Instant::now())? {
                         break Ok(());
                     }
-                    // Interrupted by a signal unrelated to shutdown -> just re-poll
                 }
 
                 Err(e) => break Err(e.into()),
 
-                // Some other worker thread received the shutdown signal's `EINTR` -> same reaction
+                // Some other worker thread received a shutdown signal's `EINTR` -> same reaction
                 // as if this thread had received it
                 Ok(PollOutcome::Shutdown) => {
-                    if (self.shutdown_check)() && self.handle_shutdown_interrupt(Instant::now())? {
+                    if self.handle_shutdown_interrupt(Instant::now())? {
                         break Ok(());
                     }
                 }
 
                 // Grace period ended with connections left -> abort them and forcefully exit
                 Ok(PollOutcome::Timeout) if self.engine.grace_period_elapsed(Instant::now()) => {
-                    self.logger.server_info(format_args!(
-                        "grace period elapsed with {} remaining connection(s), aborting and \
-                         forcefully exiting",
-                        self.engine.connection_count()
-                    ))?;
-
-                    let resets = self.engine.abort_all();
-                    self.send_shutdown_pkts(resets)?;
-
-                    break Ok(());
+                    break self.abort_all("grace period elapsed");
                 }
 
                 // A retransmit deadline elapsed -> retransmit all expired segments
@@ -143,23 +137,21 @@ where
                 }
 
                 // The device became readable within the timeout -> regular read and reply. If the
-                // shutdown eventfd also became readable, check for shutdown after handling the
-                // packet.
+                // watched shutdown or force eventfd also became readable, check for shutdown after
+                // handling the packet.
                 Ok(poll_outcome @ (PollOutcome::Readable | PollOutcome::Both)) => {
-                    // Unlike `poll()`, `read()` here never needs to watch the shutdown
-                    // eventfd because it only ever runs once this fd is readable, and since each
-                    // worker thread owns its own queue fd exclusively, that data is still there
+                    // Unlike `poll()`, `read()` here never needs to watch an eventfd because it
+                    // only ever runs once this fd is readable, and since each worker thread owns
+                    // its own queue fd exclusively, that data is still there
                     let bytes_read = match self.device.read(&mut read_buf) {
-                        // If `read()` was interrupted and returned `EINTR`, react to the shutdown
-                        // signal in the same way as for a `poll()` interruption
+                        // If `read()` was interrupted and returned `EINTR`, react to whatever
+                        // shutdown stage has been reached, re-polling if that doesn't lead to an
+                        // exit
                         Err(e) if e.kind() == io::ErrorKind::Interrupted => {
-                            if (self.shutdown_check)()
-                                && self.handle_shutdown_interrupt(Instant::now())?
-                            {
+                            if self.handle_shutdown_interrupt(Instant::now())? {
                                 break Ok(());
                             }
 
-                            // Interrupted by a signal unrelated to shutdown -> just re-poll
                             continue;
                         }
 
@@ -180,7 +172,6 @@ where
                     }
 
                     if poll_outcome == PollOutcome::Both
-                        && (self.shutdown_check)()
                         && self.handle_shutdown_interrupt(Instant::now())?
                     {
                         break Ok(());
@@ -197,35 +188,60 @@ where
         }
     }
 
-    /// Reacts to a shutdown interrupt, either an `EINTR` directly on this thread or the shutdown
-    /// eventfd becoming readable after the interrupt arrived on a different thread. Performs I/O
-    /// resulting from the shutdown decision as necessary, returning whether to proceed to shutdown
-    /// immediately.
+    /// Reacts to a possible shutdown interrupt, either an `EINTR` directly on this thread or an
+    /// eventfd becoming readable after a signal arrived on a different thread. Reads the current
+    /// shutdown stage to decide whether the interrupt was unrelated, begins graceful shutdown, or
+    /// forces an exit. Performs any resulting I/O, returning whether to exit immediately.
     fn handle_shutdown_interrupt(&mut self, now: Instant) -> TraceableResult<bool> {
-        self.draining = true;
+        match (self.shutdown_check)() {
+            ShutdownStage::Running => Ok(false), // Interrupt unrelated to shutdown
 
-        Ok(match self.engine.handle_shutdown(now)? {
-            ShutdownOutcome::AlreadyDraining => false,
+            ShutdownStage::Forced => self
+                .abort_all("second shutdown signal received")
+                .map(|()| true),
 
-            ShutdownOutcome::BeganDraining { to_send } => {
-                self.logger
-                    .server_info("shutdown signal received, closing connections...")?;
+            ShutdownStage::Graceful => {
+                self.draining = true;
 
-                self.send_shutdown_pkts(to_send)?;
+                Ok(match self.engine.handle_shutdown(now)? {
+                    ShutdownOutcome::AlreadyDraining => false,
 
-                false
+                    ShutdownOutcome::BeganDraining { to_send } => {
+                        self.logger.server_info(format_args!(
+                            "shutdown signal received, closing {} connection(s) (Ctrl+C again to \
+                             abort)...",
+                            self.engine.connection_count()
+                        ))?;
+
+                        self.send_shutdown_pkts(to_send)?;
+
+                        false
+                    }
+
+                    ShutdownOutcome::NothingToDrain { to_send } => {
+                        self.logger.server_info(
+                            "shutdown signal received with no connections to drain, exiting",
+                        )?;
+
+                        self.send_shutdown_pkts(to_send)?;
+
+                        true
+                    }
+                })
             }
+        }
+    }
 
-            ShutdownOutcome::NothingToDrain { to_send } => {
-                self.logger.server_info(
-                    "shutdown signal received with no connections to drain, exiting",
-                )?;
+    /// Aborts all remaining connections and sends the resulting RSTs, after logging that `trigger`
+    /// caused a forced exit. The caller should exit right after this returns.
+    fn abort_all(&mut self, trigger: &str) -> TraceableResult {
+        self.logger.server_info(format_args!(
+            "{trigger} with {} remaining connection(s), aborting and forcefully exiting",
+            self.engine.connection_count()
+        ))?;
 
-                self.send_shutdown_pkts(to_send)?;
-
-                true
-            }
-        })
+        let resets = self.engine.abort_all();
+        self.send_shutdown_pkts(resets)
     }
 
     /// Sends and logs each packet in `to_send`, none of which are replies to incoming packets or
@@ -253,6 +269,7 @@ where
 
 #[cfg(test)]
 mod tests {
+    mod forced_shutdown;
     mod interrupt;
     mod mocks;
     mod pkt_handling;
@@ -285,7 +302,7 @@ mod tests {
         tcp_connections: TcpConnections,
         device: &mut MockDevice,
         poll_readable: impl Fn(&MockDevice, Option<Duration>, bool) -> io::Result<PollOutcome>,
-        shutdown_check: impl Fn() -> bool,
+        shutdown_check: impl Fn() -> ShutdownStage,
         shutdown_grace_period: Duration,
     ) -> TraceableResult {
         Server {

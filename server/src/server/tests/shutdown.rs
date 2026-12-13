@@ -25,7 +25,7 @@ fn poll_timeout_reflects_shutdown_deadline_across_a_real_run() -> TraceableResul
 
             poll.next()
         },
-        || true,
+        || ShutdownStage::Graceful,
         IMMEDIATE_GRACE_PERIOD,
     )?;
 
@@ -48,35 +48,35 @@ fn poll_timeout_reflects_shutdown_deadline_across_a_real_run() -> TraceableResul
 }
 
 #[test]
-fn stops_watching_the_shutdown_fd_once_draining_begins() -> TraceableResult {
+fn switches_from_shutdown_fd_to_force_fd_once_draining_begins() -> TraceableResult {
     // The shutdown eventfd is shared across worker threads and never drained so that every thread
-    // polling it keeps seeing it as readable. A thread that keeps asking to watch it after it has
-    // already reacted once would spin in its loop, never actually blocking in the `poll()` call
-    // again.
+    // polling it keeps seeing it as readable. A thread that keeps watching it after it has already
+    // reacted once would spin in its loop, never actually blocking in the `poll()` call again. A
+    // draining thread should instead watch for the next stage, which is a forced shutdown.
 
-    let observed_watch_shutdown = RefCell::new(Vec::new());
+    let observed_draining = RefCell::new(Vec::new());
     let poll = MockPoll::with_results([Ok(PollOutcome::Shutdown), Ok(PollOutcome::Timeout)]);
     let mut device = MockDevice::with_read_results([])?;
 
     run_test_server(
         TcpConnections::default().after_handshake(),
         &mut device,
-        |_, _, watch_shutdown| {
-            observed_watch_shutdown
+        |_, _, draining| {
+            observed_draining
                 .try_borrow_mut()
                 .map_err(io::Error::other)?
-                .push(watch_shutdown);
+                .push(draining);
 
             poll.next()
         },
-        || true,
+        || ShutdownStage::Graceful,
         IMMEDIATE_GRACE_PERIOD,
     )?;
 
     assert_eq!(
-        observed_watch_shutdown.into_inner(),
-        [true, false],
-        "should watch the shutdown fd before reacting to it, then stop once draining locally"
+        observed_draining.into_inner(),
+        [false, true],
+        "should watch the shutdown fd before reacting to it, then the force fd once draining"
     );
 
     Ok(())
@@ -103,7 +103,7 @@ fn exits_once_connections_finish_closing() -> TraceableResult {
             poll_calls.set(poll_calls.get() + 1);
             poll.next()
         },
-        || true,
+        || ShutdownStage::Graceful,
         ONE_YEAR_GRACE_PERIOD,
     )?;
 
@@ -140,7 +140,7 @@ fn grace_period_elapsing_aborts_remaining_connections() -> TraceableResult {
         TcpConnections::default().after_handshake(),
         &mut device,
         |_, _, _| poll.next(),
-        || true,
+        || ShutdownStage::Graceful,
         IMMEDIATE_GRACE_PERIOD,
     )?;
 
@@ -169,7 +169,7 @@ fn syn_rcv_conn_is_aborted_and_loop_exits_without_draining() -> TraceableResult 
         TcpConnections::default().with_syn_rcv(),
         &mut device,
         |_, _, _| poll.next(),
-        || true,
+        || ShutdownStage::Graceful,
         ONE_YEAR_GRACE_PERIOD,
     )?;
 
@@ -196,7 +196,7 @@ fn woken_without_any_interrupt_still_reacts_to_shutdown() -> TraceableResult {
         TcpConnections::default(),
         &mut device,
         |_, _, _| poll.next(),
-        || true,
+        || ShutdownStage::Graceful,
         ONE_YEAR_GRACE_PERIOD,
     )
 }
@@ -218,7 +218,7 @@ fn shutdown_is_noticed_right_after_handling_a_readable_packet() -> TraceableResu
         TcpConnections::default(),
         &mut device,
         |_, _, _| poll.next(),
-        || true,
+        || ShutdownStage::Graceful,
         ONE_YEAR_GRACE_PERIOD,
     )
 }
