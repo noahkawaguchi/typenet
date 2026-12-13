@@ -3,7 +3,7 @@ use {
     typenet_server::{
         config::Config,
         logger, server,
-        sys::{ShutdownSignal, poll, time::LocalClock, tun},
+        sys::{ShutdownSignal, ShutdownStage, poll, time::LocalClock, tun},
     },
     typenet_utils::error::{TraceableResult, thread_panic_msg},
 };
@@ -21,7 +21,7 @@ fn main() -> TraceableResult {
         .take(config.worker_count.get())
         .collect::<TraceableResult<Vec<_>>>()?;
 
-    let shutdown_eventfd = shutdown.borrow_eventfd();
+    let shutdown_eventfd = shutdown.borrow_shutdown_eventfd();
 
     // Share one clock across all worker threads so their logged timestamps use the same UTC offset
     let clock = LocalClock::new()?;
@@ -42,7 +42,7 @@ fn main() -> TraceableResult {
                         |fd, timeout, watch_shutdown| {
                             poll::readable(fd, watch_shutdown.then_some(shutdown_eventfd), timeout)
                         },
-                        || shutdown_ref.load_flag(),
+                        || shutdown_ref.load_stage() != ShutdownStage::Running,
                         config_ref,
                         clock,
                         worker_id,
