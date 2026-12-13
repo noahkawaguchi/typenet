@@ -270,12 +270,12 @@ where
 #[cfg(test)]
 mod tests {
     mod forced_shutdown;
+    mod graceful_shutdown;
     mod interrupt;
     mod mocks;
     mod pkt_handling;
     mod propagate;
     mod retransmit;
-    mod shutdown;
 
     use {
         super::*,
