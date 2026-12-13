@@ -205,15 +205,7 @@ where
         self.draining = true;
 
         Ok(match self.engine.handle_shutdown(now)? {
-            ShutdownOutcome::AlreadyDraining { time_left } => {
-                self.logger.server_info(format_args!(
-                    "draining connections, {}.{:03}s left",
-                    time_left.as_secs(),
-                    time_left.subsec_millis()
-                ))?;
-
-                false
-            }
+            ShutdownOutcome::AlreadyDraining => false,
 
             ShutdownOutcome::BeganDraining { to_send } => {
                 self.logger
