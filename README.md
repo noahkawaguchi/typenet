@@ -47,16 +47,16 @@ Although the TCP implementation is not complete, it covers a significant portion
 - Flow control (respects peer's window and buffers remaining bytes to send when the window opens)
 - Active close, passive close, and simultaneous close
 - Handling of unknown and aborted connections
-- CLOSE call on graceful shutdown and ABORT call on grace period expiry
+- CLOSE call on graceful shutdown and ABORT call on grace period expiry or forced shutdown
 
 ### TUN Server
 
 - Implements all logic from scratch, using one external dependency containing only raw FFI bindings, `libc`
 - Performs low-level packet I/O using Linux multi-queue TUN virtual network interfaces rather than sockets
-- Uses a shared-nothing, thread-per-core structured concurrency model where each worker thread owns a lock-free TCP connection table and shutdown is communicated through an atomic flag and eventfd
+- Uses a shared-nothing, thread-per-core structured concurrency model where each worker thread owns a lock-free TCP connection table and shutdown is communicated through an atomic signal count and eventfds
 - Allows configuration of key parameters at runtime, including a range of log levels (see [Environment Variables](#environment-variables))
 - Includes a simple echo application and a shout (capitalization) application
-- Catches SIGINT, drains TCP connections with a timeout, and exits gracefully
+- Catches SIGINT, drains TCP connections with a timeout, and exits gracefully (or forcefully on a second SIGINT)
 
 ## Design
 
@@ -255,7 +255,7 @@ The following environment variables can be used to configure the TUN device and 
 
 ### Build and Run
 
-You will be prompted to create the TUN device on first use, once per reboot, which requires `sudo` privileges. The server will attach to the TUN device, listen for and reply to packets, and log processed data until it receives SIGINT (Ctrl+C).
+You will be prompted to create the TUN device on first use, once per reboot, which requires `sudo` privileges. The server will attach to the TUN device, listen for and reply to packets, and log processed data until it receives SIGINT (Ctrl+C). Open TCP connections are then closed gracefully until all connections finish draining, the grace period expires, or a second SIGINT is received.
 
 ```sh
 just serve
