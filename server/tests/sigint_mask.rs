@@ -24,6 +24,7 @@ fn thread_that_blocks_sigint_is_not_interrupted_by_it() -> TraceableResult {
     let _shutdown = ShutdownSignal::install()?; // `SA_RESTART` unset
 
     let (_tx, rx) = UnixStream::pair()?;
+    let (_shutdown_tx, shutdown_rx) = UnixStream::pair()?;
     let (tid_tx, tid_rx) = mpsc::channel();
 
     let blocked = thread::spawn(move || {
@@ -35,7 +36,7 @@ fn thread_that_blocks_sigint_is_not_interrupted_by_it() -> TraceableResult {
             .send(unsafe { libc::pthread_self() })
             .map_err(io::Error::other)?;
 
-        poll::readable(&rx, None, Some(Duration::from_millis(200)))
+        poll::readable(&rx, &shutdown_rx, Some(Duration::from_millis(200)))
     });
 
     let tid = tid_rx.recv().map_err(io::Error::other)?;

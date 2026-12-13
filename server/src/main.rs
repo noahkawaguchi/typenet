@@ -45,7 +45,7 @@ fn main() -> TraceableResult {
                                 fd,
                                 // A draining thread has already reacted to the graceful eventfd,
                                 // so it watches the forced eventfd instead
-                                Some(if draining { forced_eventfd } else { graceful_eventfd }),
+                                if draining { forced_eventfd } else { graceful_eventfd },
                                 timeout,
                             )
                         },

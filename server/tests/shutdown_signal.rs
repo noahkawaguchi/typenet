@@ -19,7 +19,7 @@ fn stage_advances_and_wakes_matching_eventfd_on_each_sigint() -> TraceableResult
     // A dummy primary fd that's never readable to focus on testing the eventfds
     let (_tx, never_readable) = UnixStream::pair()?;
 
-    let poll_now = |fd| poll::readable(&never_readable, Some(fd), Some(Duration::ZERO));
+    let poll_now = |fd| poll::readable(&never_readable, fd, Some(Duration::ZERO));
 
     let raise_sigint = || {
         // SAFETY: raising `SIGINT` on the current thread is well-defined, and the handler installed

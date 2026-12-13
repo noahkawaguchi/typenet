@@ -1,10 +1,10 @@
 use std::{
     io,
-    os::fd::{AsFd, AsRawFd as _, BorrowedFd},
+    os::fd::{AsFd, AsRawFd as _},
     time::Duration,
 };
 
-/// The result of polling `read_fd`, and optionally `shutdown_fd`, for readability.
+/// The result of polling `read_fd` and `shutdown_fd` for readability.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PollOutcome {
     /// `read_fd` became readable and `shutdown_fd` did not.
@@ -24,8 +24,8 @@ pub enum PollOutcome {
 /// first.
 ///
 /// `shutdown_fd` exists so that a thread blocked here can be woken by writing to a shared eventfd
-/// even if the shutdown signal itself was delivered to a different thread. Pass `None` to poll only
-/// `read_fd`.
+/// announcing shutdown progress, even if the shutdown signal itself was delivered to a different
+/// thread.
 ///
 /// If `timeout` is `Some(duration)`, blocks for at most `duration`, otherwise blocks indefinitely
 /// (i.e. until `read_fd` or `shutdown_fd` is readable, or the syscall is interrupted).
@@ -38,18 +38,13 @@ pub enum PollOutcome {
 #[expect(clippy::disallowed_methods, reason = "`as_raw_fd` necessary for FFI")]
 pub fn readable(
     read_fd: impl AsFd,
-    shutdown_fd: Option<BorrowedFd<'_>>,
+    shutdown_fd: impl AsFd,
     timeout: Option<Duration>,
 ) -> io::Result<PollOutcome> {
     // Set input `events` to `POLLIN` to signify interest in there being data to read
     let mut fds = [
         libc::pollfd { fd: read_fd.as_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 },
-        libc::pollfd {
-            // A negative `fd` is ignored by `poll()`, with `revents` left at 0
-            fd: shutdown_fd.map_or(-1, |fd| fd.as_raw_fd()),
-            events: libc::POLLIN,
-            revents: 0,
-        },
+        libc::pollfd { fd: shutdown_fd.as_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 },
     ];
 
     // -1 means block indefinitely
@@ -94,36 +89,40 @@ mod tests {
     #[test]
     fn readable_when_data_is_available() -> TraceableResult {
         let (mut tx, rx) = UnixStream::pair()?;
+        let (_shutdown_tx, shutdown_rx) = UnixStream::pair()?;
         tx.write_all(b"hi")?;
-        assert_eq!(readable(&rx, None, Some(Duration::ZERO))?, PollOutcome::Readable);
+        assert_eq!(readable(&rx, &shutdown_rx, Some(Duration::ZERO))?, PollOutcome::Readable);
         Ok(())
     }
 
     #[test]
     fn timed_out_when_no_data_is_available() -> TraceableResult {
         let (_tx, rx) = UnixStream::pair()?;
-        assert_eq!(readable(&rx, None, Some(Duration::ZERO))?, PollOutcome::Timeout);
+        let (_shutdown_tx, shutdown_rx) = UnixStream::pair()?;
+        assert_eq!(readable(&rx, &shutdown_rx, Some(Duration::ZERO))?, PollOutcome::Timeout);
         Ok(())
     }
 
     #[test]
     fn handles_extreme_durations() -> TraceableResult {
         let (mut tx, rx) = UnixStream::pair()?;
+        let (_shutdown_tx, shutdown_rx) = UnixStream::pair()?;
         tx.write_all(b"hi")?;
-        assert_eq!(readable(&rx, None, Some(Duration::MAX))?, PollOutcome::Readable);
+        assert_eq!(readable(&rx, &shutdown_rx, Some(Duration::MAX))?, PollOutcome::Readable);
         Ok(())
     }
 
     #[test]
     fn blocks_until_data_arrives_when_timeout_is_none() -> TraceableResult {
         let (mut tx, rx) = UnixStream::pair()?;
+        let (_shutdown_tx, shutdown_rx) = UnixStream::pair()?;
 
         let writer = thread::spawn(move || {
             thread::sleep(Duration::from_millis(50));
             tx.write_all(b"hi")
         });
 
-        assert_eq!(readable(&rx, None, None)?, PollOutcome::Readable);
+        assert_eq!(readable(&rx, &shutdown_rx, None)?, PollOutcome::Readable);
 
         join_writer(writer)
     }
@@ -131,13 +130,17 @@ mod tests {
     #[test]
     fn readable_when_data_arrives_in_time() -> TraceableResult {
         let (mut tx, rx) = UnixStream::pair()?;
+        let (_shutdown_tx, shutdown_rx) = UnixStream::pair()?;
 
         let writer = thread::spawn(move || {
             thread::sleep(Duration::from_millis(50));
             tx.write_all(b"hi")
         });
 
-        assert_eq!(readable(&rx, None, Some(Duration::from_millis(100)))?, PollOutcome::Readable);
+        assert_eq!(
+            readable(&rx, &shutdown_rx, Some(Duration::from_millis(100)))?,
+            PollOutcome::Readable
+        );
 
         join_writer(writer)
     }
@@ -145,13 +148,17 @@ mod tests {
     #[test]
     fn timed_out_when_data_arrives_too_late() -> TraceableResult {
         let (mut tx, rx) = UnixStream::pair()?;
+        let (_shutdown_tx, shutdown_rx) = UnixStream::pair()?;
 
         let writer = thread::spawn(move || {
             thread::sleep(Duration::from_millis(100));
             tx.write_all(b"hi")
         });
 
-        assert_eq!(readable(&rx, None, Some(Duration::from_millis(50)))?, PollOutcome::Timeout);
+        assert_eq!(
+            readable(&rx, &shutdown_rx, Some(Duration::from_millis(50)))?,
+            PollOutcome::Timeout
+        );
 
         join_writer(writer)
     }
@@ -163,7 +170,7 @@ mod tests {
         shutdown_tx.write_all(b"shutdown")?;
 
         assert_eq!(
-            readable(&rx, Some(shutdown_rx.as_fd()), Some(Duration::from_millis(50)))?,
+            readable(&rx, &shutdown_rx, Some(Duration::from_millis(50)))?,
             PollOutcome::Shutdown
         );
 
@@ -180,7 +187,7 @@ mod tests {
             shutdown_tx.write_all(b"shutdown")
         });
 
-        assert_eq!(readable(&rx, Some(shutdown_rx.as_fd()), None)?, PollOutcome::Shutdown);
+        assert_eq!(readable(&rx, &shutdown_rx, None)?, PollOutcome::Shutdown);
 
         join_writer(writer)
     }
@@ -193,10 +200,7 @@ mod tests {
         let (mut shutdown_tx, shutdown_rx) = UnixStream::pair()?;
         shutdown_tx.write_all(b"shutdown")?;
 
-        assert_eq!(
-            readable(&rx, Some(shutdown_rx.as_fd()), Some(Duration::ZERO))?,
-            PollOutcome::Both
-        );
+        assert_eq!(readable(&rx, &shutdown_rx, Some(Duration::ZERO))?, PollOutcome::Both);
 
         Ok(())
     }
