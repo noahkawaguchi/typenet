@@ -47,6 +47,7 @@ Although the TCP implementation is not complete, it covers a significant portion
 - Flow control (respects peer's window and buffers remaining bytes to send when the window opens)
 - Active close, passive close, and simultaneous close
 - Handling of unknown and aborted connections
+- CLOSE call on graceful shutdown and ABORT call on grace period expiry
 
 ### TUN Server
 

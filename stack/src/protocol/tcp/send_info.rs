@@ -62,10 +62,10 @@ impl SendInfo {
         Self { seq_num: conn.snd_nxt, ack_num: conn.rcv_nxt, flags: TcpFlags::Ack, payload: None }
     }
 
-    /// Creates a RST with its SEG.SEQ set to `seg.ack_num`.
-    const fn rst(seg: &TcpSegment<In>) -> Self {
+    /// Creates a RST with its SEG.SEQ set to `seq_num`.
+    pub(super) const fn rst(seq_num: SeqPoint<Out>) -> Self {
         Self {
-            seq_num: seg.ack_num,
+            seq_num,
             // ack_num is 0 because sending bare RST with no ACK flag leaves SEG.ACK undefined
             ack_num: SeqPoint::new(0),
             flags: TcpFlags::Rst,
@@ -149,7 +149,9 @@ impl SendInfo {
 
             // Something else with ACK set (non-RST) -> per RFC 9293, Sections 3.10.7.1 and
             // 3.10.7.2, send <SEQ=SEG.ACK><CTL=RST>.
-            (TcpFlags::SynAck | TcpFlags::Ack | TcpFlags::FinAck, _) => Some(Self::rst(seg)),
+            (TcpFlags::SynAck | TcpFlags::Ack | TcpFlags::FinAck, _) => {
+                Some(Self::rst(seg.ack_num))
+            }
         })
     }
 
@@ -220,7 +222,7 @@ impl SendInfo {
             (
                 TcpFlags::Syn | TcpFlags::SynAck | TcpFlags::Ack | TcpFlags::FinAck,
                 SeqCheck::InOrder | SeqCheck::OutOfOrder,
-            ) => (Some(Self::rst(seg)), Some(tcp_state)),
+            ) => (Some(Self::rst(seg.ack_num)), Some(tcp_state)),
         }
     }
 

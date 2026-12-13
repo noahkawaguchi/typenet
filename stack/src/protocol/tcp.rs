@@ -300,15 +300,16 @@ impl<D: Direction> fmt::Display for TcpSegment<D> {
 
 #[cfg(test)]
 mod tests {
-    mod abort;
     mod active_close;
     mod close_robustness;
     mod data;
     mod establish;
     mod flow_control;
+    mod issue_abort;
     mod listen;
     mod parse;
     mod passive_close;
+    mod receive_rst;
     mod retransmit;
     mod simultaneous_close;
     mod stray_syn;

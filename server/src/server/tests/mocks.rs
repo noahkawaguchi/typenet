@@ -10,7 +10,10 @@ use {
 pub(super) struct MockDevice {
     reads: VecDeque<io::Result<Vec<u8>>>,
     writes: Vec<Vec<u8>>,
-    write_error: Option<String>,
+
+    /// The number of `write()` calls to allow before failing every subsequent call, along with the
+    /// error message to fail with.
+    write_error: Option<(usize, String)>,
 
     /// Backing fd only to satisfy `AsFd`. The polling function is always injected in tests, so
     /// this fd is never actually polled or read from the OS.
@@ -32,8 +35,18 @@ impl MockDevice {
     }
 
     /// Makes every subsequent `write()` call fail with `io::Error::other(message)`.
-    pub(super) fn with_failing_writes(mut self, message: impl Into<String>) -> Self {
-        self.write_error = Some(message.into());
+    pub(super) fn with_failing_writes(self, message: impl Into<String>) -> Self {
+        self.with_writes_failing_after(0, message)
+    }
+
+    /// Allows the next `successes` `write()` calls to succeed, then makes every one after that fail
+    /// with `io::Error::other(message)`.
+    pub(super) fn with_writes_failing_after(
+        mut self,
+        successes: usize,
+        message: impl Into<String>,
+    ) -> Self {
+        self.write_error = Some((successes, message.into()));
         self
     }
 
@@ -57,7 +70,9 @@ impl Read for MockDevice {
 
 impl Write for MockDevice {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        if let Some(message) = &self.write_error {
+        if let Some((successes, message)) = &self.write_error
+            && self.writes.len() >= *successes
+        {
             return Err(io::Error::other(message.clone()));
         }
 

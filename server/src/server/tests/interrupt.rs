@@ -4,7 +4,8 @@ use {super::*, pretty_assertions::assert_eq};
 fn first_interrupt_with_established_connection_sends_fin_ack_and_continues() -> TraceableResult {
     // The first poll call simulates the shutdown signal, then the second lets the (already-elapsed)
     // grace period end the loop instead of running forever. Proves that the loop sends the packets
-    // as real I/O when draining begins.
+    // as real I/O when draining begins. The grace period elapsing also aborts the still-closing
+    // connection, so a RST follows the FIN-ACK.
 
     let poll =
         MockPoll::with_results([Err(io::ErrorKind::Interrupted.into()), Ok(PollOutcome::Timeout)]);
@@ -18,9 +19,14 @@ fn first_interrupt_with_established_connection_sends_fin_ack_and_continues() -> 
         IMMEDIATE_GRACE_PERIOD,
     )?;
 
-    let [write] = device.write_history() else { return Err("expected exactly one write".into()) };
+    let [fin_ack, rst] = device.write_history() else {
+        return Err(
+            "the initial FIN-ACK and the RST aborting the connection should be written".into()
+        );
+    };
 
-    assert_eq!(TcpSegment::decode_test_pkt(write)?, TcpSegment::SERVER_FIN_ACK_INITIATING_CLOSE);
+    assert_eq!(TcpSegment::decode_test_pkt(fin_ack)?, TcpSegment::SERVER_FIN_ACK_INITIATING_CLOSE);
+    assert_eq!(TcpSegment::decode_test_pkt(rst)?, TcpSegment::SERVER_RST_ABORTING_FIN_WAIT_1);
 
     Ok(())
 }

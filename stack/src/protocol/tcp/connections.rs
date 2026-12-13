@@ -295,6 +295,45 @@ impl TcpConnections {
             .collect()
     }
 
+    /// Removes all connections immediately, returning a RST for each connection that needs one.
+    /// Issues the RFC 9293 "ABORT" call (Section 3.10.5) regardless of state, which also flushes
+    /// all pending retransmissions and unsent data. Per state:
+    ///
+    /// - LISTEN: stops accepting new connections on every port, so any later SYN is refused.
+    /// - SYN-RECEIVED: sends a RST that also carries an ACK so that a peer still in SYN-SENT (if
+    ///   our SYN-ACK was lost) can validate it, unlike the bare RST the RFC specifies for ABORT.
+    /// - ESTABLISHED, FIN-WAIT-1, FIN-WAIT-2, and CLOSE-WAIT: sends a bare RST, since the peer may
+    ///   still send data and would otherwise be left with a half-open connection. The peer is
+    ///   synchronized, so it validates the RST by its sequence number alone.
+    /// - CLOSING and LAST-ACK: sends nothing, since both sides have already finished sending.
+    pub(crate) fn abort_all(&mut self) -> Vec<TcpSegment<Out>> {
+        self.listen_ports = TcpListenPorts::Ports(HashSet::new());
+
+        self.table
+            .drain()
+            .filter_map(|(key, ConnState { tcp_state, data })| match tcp_state {
+                TcpState::SynReceived(_) => Some(TcpSegment::from_key_and_info(
+                    key,
+                    SendInfo {
+                        seq_num: data.snd_nxt,
+                        ack_num: data.rcv_nxt,
+                        flags: TcpFlags::RstAck,
+                        payload: None,
+                    },
+                )),
+
+                TcpState::Established(_)
+                | TcpState::FinWait1(_)
+                | TcpState::FinWait2(_)
+                | TcpState::CloseWait(_) => {
+                    Some(TcpSegment::from_key_and_info(key, SendInfo::rst(data.snd_nxt)))
+                }
+
+                TcpState::Closing(_) | TcpState::LastAck(_) => None,
+            })
+            .collect()
+    }
+
     /// Attempts to retrieve the connection in the table under `KEY`, returning `Err` if not
     /// present.
     #[cfg(test)]
