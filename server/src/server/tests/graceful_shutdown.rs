@@ -48,8 +48,8 @@ fn poll_timeout_reflects_shutdown_deadline_across_a_real_run() -> TraceableResul
 }
 
 #[test]
-fn switches_from_shutdown_fd_to_force_fd_once_draining_begins() -> TraceableResult {
-    // The shutdown eventfd is shared across worker threads and never drained so that every thread
+fn switches_from_graceful_fd_to_forced_fd_once_draining_begins() -> TraceableResult {
+    // The graceful eventfd is shared across worker threads and never drained so that every thread
     // polling it keeps seeing it as readable. A thread that keeps watching it after it has already
     // reacted once would spin in its loop, never actually blocking in the `poll()` call again. A
     // draining thread should instead watch for the next stage, which is a forced shutdown.
@@ -76,7 +76,7 @@ fn switches_from_shutdown_fd_to_force_fd_once_draining_begins() -> TraceableResu
     assert_eq!(
         observed_draining.into_inner(),
         [false, true],
-        "should watch the shutdown fd before reacting to it, then the force fd once draining"
+        "should watch the graceful fd before reacting to it, then the forced fd once draining"
     );
 
     Ok(())
@@ -204,7 +204,7 @@ fn woken_without_any_interrupt_still_reacts_to_shutdown() -> TraceableResult {
 #[test]
 fn shutdown_is_noticed_right_after_handling_a_readable_packet() -> TraceableResult {
     // A shard under continuous traffic could keep seeing the main fd as readable and never exit if
-    // it didn't respond differently to the shutdown fd also being readable. Only one
+    // it didn't respond differently to the graceful fd also being readable. Only one
     // `PollOutcome::Both` poll result is scripted here, with no trailing
     // `io::ErrorKind::Interrupted` or second poll call at all, so the loop must notice shutdown on
     // its own right after handling this single packet, not by needing another iteration to do it.

@@ -14,17 +14,17 @@ use {
 /// The number of shutdown signals received so far, saturating at `u8::MAX`.
 static SIGNAL_COUNT: AtomicU8 = AtomicU8::new(0);
 
-/// The raw fd of the shutdown eventfd, written on the first shutdown signal.
+/// The raw fd of the graceful shutdown eventfd, written on the first shutdown signal.
 /// `ShutdownSignal::install` replaces the sentinel -1 with the real fd before installing the
 /// handler itself, so the handler should never observe the sentinel.
 ///
 /// Assumes C `int` is equivalent to Rust `i32` (which should be true on any Linux system), causing
 /// a compilation error otherwise.
-static SHUTDOWN_EVENTFD_FD: AtomicI32 = AtomicI32::new(-1);
+static GRACEFUL_EVENTFD_FD: AtomicI32 = AtomicI32::new(-1);
 
-/// The raw fd of the force eventfd, written on every shutdown signal after the first. The sentinel
-/// and `int` size assumptions are the same as for the shutdown eventfd.
-static FORCE_EVENTFD_FD: AtomicI32 = AtomicI32::new(-1);
+/// The raw fd of the forced shutdown eventfd, written on every shutdown signal after the first. The
+/// sentinel and `int` size assumptions are the same as for the graceful eventfd.
+static FORCED_EVENTFD_FD: AtomicI32 = AtomicI32::new(-1);
 
 /// How far shutdown has progressed, determined by how many shutdown signals have been received.
 #[derive(Debug, PartialEq, Eq)]
@@ -53,7 +53,7 @@ impl From<u8> for ShutdownStage {
 
 /// Signal handler to atomically count shutdown signals and make the corresponding eventfd
 /// readable, broadcasting the new stage to all threads polling it. The first signal writes to the
-/// shutdown eventfd and every later one writes to the force eventfd.
+/// graceful eventfd and every later one writes to the forced eventfd.
 #[expect(unsafe_code, reason = "libc syscalls to write to an eventfd, retry, and abort")]
 extern "C" fn shutdown_signal_handler(_sig: libc::c_int) {
     // `update` is a lock-free compare-and-swap loop internally, so it's async-signal-safe.
@@ -65,16 +65,16 @@ extern "C" fn shutdown_signal_handler(_sig: libc::c_int) {
     // woken thread that briefly reads a stale (always earlier) stage just polls again, and since
     // neither eventfd is ever drained, it wakes right away to read the count again.
     //
-    // Overlapping calls on different threads can make the force eventfd readable before the
-    // shutdown eventfd, but that's still correct because the stage comes from the count, not from
+    // Overlapping calls on different threads can make the forced eventfd readable before the
+    // graceful eventfd, but that's still correct because the stage comes from the count, not from
     // which eventfd woke a thread.
     let fd = if SIGNAL_COUNT
         .update(Ordering::Relaxed, Ordering::Relaxed, |count| count.saturating_add(1))
         == 0
     {
-        &SHUTDOWN_EVENTFD_FD // First signal to be counted
+        &GRACEFUL_EVENTFD_FD // First signal to be counted
     } else {
-        &FORCE_EVENTFD_FD // Second signal to be counted or later
+        &FORCED_EVENTFD_FD // Second signal to be counted or later
     }
     .load(Ordering::Relaxed);
 
@@ -117,16 +117,17 @@ extern "C" fn shutdown_signal_handler(_sig: libc::c_int) {
 }
 
 /// Struct for encapsulating shutdown signal logic, including installing the shutdown signal
-/// handler, managing the shutdown and force eventfds, and atomically checking the shutdown stage.
+/// handler, managing the graceful and forced shutdown eventfds, and atomically checking the
+/// shutdown stage.
 pub struct ShutdownSignal {
     signal_count: &'static AtomicU8,
-    shutdown_eventfd: OwnedFd,
-    force_eventfd: OwnedFd,
+    graceful_eventfd: OwnedFd,
+    forced_eventfd: OwnedFd,
 }
 
 impl ShutdownSignal {
-    /// Installs the SIGINT handler for shutdown and creates the shutdown and force eventfds. The
-    /// returned value must be held to read the shutdown stage or get either eventfd.
+    /// Installs the SIGINT handler for shutdown and creates the graceful and forced shutdown
+    /// eventfds. The returned value must be held to read the shutdown stage or get either eventfd.
     ///
     /// The `SA_RESTART` flag will not be set, meaning a blocking `read()` system call will be
     /// interrupted and return `EINTR` without being automatically restarted.
@@ -138,12 +139,12 @@ impl ShutdownSignal {
     #[expect(unsafe_code, reason = "libc syscalls to install the signal handler")]
     #[expect(clippy::disallowed_methods, reason = "`as_raw_fd` necessary for atomics")]
     pub fn install() -> TraceableResult<Self> {
-        let shutdown_eventfd = Self::new_eventfd()?;
-        let force_eventfd = Self::new_eventfd()?;
+        let graceful_eventfd = Self::new_eventfd()?;
+        let forced_eventfd = Self::new_eventfd()?;
 
         // Store the fds before installing the handler that reads them
-        SHUTDOWN_EVENTFD_FD.store(shutdown_eventfd.as_raw_fd(), Ordering::Relaxed);
-        FORCE_EVENTFD_FD.store(force_eventfd.as_raw_fd(), Ordering::Relaxed);
+        GRACEFUL_EVENTFD_FD.store(graceful_eventfd.as_raw_fd(), Ordering::Relaxed);
+        FORCED_EVENTFD_FD.store(forced_eventfd.as_raw_fd(), Ordering::Relaxed);
 
         // Use `sigaction` to ensure the `SA_RESTART` flag is not set.
         //
@@ -163,22 +164,22 @@ impl ShutdownSignal {
         // - `shutdown_signal_handler` is async-signal-safe (see its comments).
         should_return_0(unsafe { libc::sigaction(libc::SIGINT, &raw const sa, ptr::null_mut()) })?;
 
-        Ok(Self { signal_count: &SIGNAL_COUNT, shutdown_eventfd, force_eventfd })
+        Ok(Self { signal_count: &SIGNAL_COUNT, graceful_eventfd, forced_eventfd })
     }
 
     /// Atomically loads the number of shutdown signals received so far as a shutdown stage.
     #[must_use]
     pub fn load_stage(&self) -> ShutdownStage { self.signal_count.load(Ordering::Relaxed).into() }
 
-    /// Borrows the shutdown eventfd so it can be polled for readability. It becomes (and forever
+    /// Borrows the graceful eventfd so it can be polled for readability. It becomes (and forever
     /// stays) readable once the first shutdown signal is received.
     #[must_use]
-    pub fn borrow_shutdown_eventfd(&self) -> BorrowedFd<'_> { self.shutdown_eventfd.as_fd() }
+    pub fn borrow_graceful_eventfd(&self) -> BorrowedFd<'_> { self.graceful_eventfd.as_fd() }
 
-    /// Borrows the force eventfd so it can be polled for readability. It becomes (and forever
+    /// Borrows the forced eventfd so it can be polled for readability. It becomes (and forever
     /// stays) readable once a second shutdown signal is received.
     #[must_use]
-    pub fn borrow_force_eventfd(&self) -> BorrowedFd<'_> { self.force_eventfd.as_fd() }
+    pub fn borrow_forced_eventfd(&self) -> BorrowedFd<'_> { self.forced_eventfd.as_fd() }
 
     /// Blocks `SIGINT` on the calling thread only, so it stops being a candidate for delivery of
     /// that signal in a multithreaded process.

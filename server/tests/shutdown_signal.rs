@@ -28,29 +28,29 @@ fn stage_advances_and_wakes_matching_eventfd_on_each_sigint() -> TraceableResult
     };
 
     assert_eq!(shutdown.load_stage(), ShutdownStage::Running);
-    assert_eq!(poll_now(shutdown.borrow_shutdown_eventfd())?, PollOutcome::Timeout);
-    assert_eq!(poll_now(shutdown.borrow_force_eventfd())?, PollOutcome::Timeout);
+    assert_eq!(poll_now(shutdown.borrow_graceful_eventfd())?, PollOutcome::Timeout);
+    assert_eq!(poll_now(shutdown.borrow_forced_eventfd())?, PollOutcome::Timeout);
 
     raise_sigint()?;
 
     assert_eq!(shutdown.load_stage(), ShutdownStage::Graceful);
-    assert_eq!(poll_now(shutdown.borrow_shutdown_eventfd())?, PollOutcome::Shutdown);
+    assert_eq!(poll_now(shutdown.borrow_graceful_eventfd())?, PollOutcome::Shutdown);
 
     assert_eq!(
-        poll_now(shutdown.borrow_force_eventfd())?,
+        poll_now(shutdown.borrow_forced_eventfd())?,
         PollOutcome::Timeout,
-        "the first signal should not wake the force eventfd"
+        "the first signal should not wake the forced eventfd"
     );
 
     raise_sigint()?;
 
     assert_eq!(shutdown.load_stage(), ShutdownStage::Forced);
-    assert_eq!(poll_now(shutdown.borrow_force_eventfd())?, PollOutcome::Shutdown);
+    assert_eq!(poll_now(shutdown.borrow_forced_eventfd())?, PollOutcome::Shutdown);
 
     assert_eq!(
-        poll_now(shutdown.borrow_shutdown_eventfd())?,
+        poll_now(shutdown.borrow_graceful_eventfd())?,
         PollOutcome::Shutdown,
-        "the shutdown eventfd should stay readable after the first signal"
+        "the graceful eventfd should stay readable after the first signal"
     );
 
     raise_sigint()?;

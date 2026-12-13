@@ -21,8 +21,8 @@ fn main() -> TraceableResult {
         .take(config.worker_count.get())
         .collect::<TraceableResult<Vec<_>>>()?;
 
-    let shutdown_eventfd = shutdown.borrow_shutdown_eventfd();
-    let force_eventfd = shutdown.borrow_force_eventfd();
+    let graceful_eventfd = shutdown.borrow_graceful_eventfd();
+    let forced_eventfd = shutdown.borrow_forced_eventfd();
 
     // Share one clock across all worker threads so their logged timestamps use the same UTC offset
     let clock = LocalClock::new()?;
@@ -43,9 +43,9 @@ fn main() -> TraceableResult {
                         |fd, timeout, draining| {
                             poll::readable(
                                 fd,
-                                // A draining thread has already reacted to the shutdown eventfd,
-                                // so it watches the force eventfd instead
-                                Some(if draining { force_eventfd } else { shutdown_eventfd }),
+                                // A draining thread has already reacted to the graceful eventfd,
+                                // so it watches the forced eventfd instead
+                                Some(if draining { forced_eventfd } else { graceful_eventfd }),
                                 timeout,
                             )
                         },

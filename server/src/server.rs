@@ -82,9 +82,9 @@ struct Server<'a, D, P, S> {
     shutdown_check: S,
 
     /// Whether this thread has already begun graceful shutdown. Used to switch from polling the
-    /// shutdown eventfd to polling the force eventfd.
+    /// graceful eventfd to polling the forced eventfd.
     ///
-    /// (The shutdown eventfd stays readable forever, so continuing to poll it would make `poll()`
+    /// (The graceful eventfd stays readable forever, so continuing to poll it would make `poll()`
     /// always return immediately and the loop would spin.)
     draining: bool,
 }
@@ -137,7 +137,7 @@ where
                 }
 
                 // The device became readable within the timeout -> regular read and reply. If the
-                // watched shutdown or force eventfd also became readable, check for shutdown after
+                // watched graceful or forced eventfd also became readable, check for shutdown after
                 // handling the packet.
                 Ok(poll_outcome @ (PollOutcome::Readable | PollOutcome::Both)) => {
                     // Unlike `poll()`, `read()` here never needs to watch an eventfd because it

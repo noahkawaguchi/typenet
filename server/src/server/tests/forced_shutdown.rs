@@ -29,7 +29,7 @@ fn assert_fin_ack_then_rst(device: &MockDevice) -> TraceableResult {
 
 #[test]
 fn forced_shutdown_while_draining_aborts_and_exits_before_grace_period() -> TraceableResult {
-    // The interrupt begins draining (FIN-ACK sent -> FIN-WAIT-1). The force eventfd then wakes the
+    // The interrupt begins draining (FIN-ACK sent -> FIN-WAIT-1). The forced eventfd then wakes the
     // draining thread with the stage now forced, which should abort the connection and exit
     // without waiting out the (very long) grace period. The poll script has nothing after that, so
     // polling again instead of exiting would return `Err`.

@@ -133,11 +133,7 @@ fn interrupt_unrelated_to_shutdown_is_ignored() -> TraceableResult {
             poll.next()
         },
         || {
-            if poll_calls.get() >= 2 {
-                ShutdownStage::Graceful
-            } else {
-                ShutdownStage::Running
-            }
+            if poll_calls.get() >= 2 { ShutdownStage::Graceful } else { ShutdownStage::Running }
         },
         IMMEDIATE_GRACE_PERIOD,
     )?;

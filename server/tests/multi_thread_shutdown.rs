@@ -1,5 +1,5 @@
 //! Test confirming that a `SIGINT` delivered to only one thread still wakes a different thread
-//! blocked in its own `poll()` call via the shared shutdown eventfd, rather than that other thread
+//! blocked in its own `poll()` call via the shared graceful eventfd, rather than that other thread
 //! needing its own direct interruption.
 
 use {
@@ -30,11 +30,11 @@ fn eventfd_wakes_a_thread_that_never_receives_sigint_directly() -> TraceableResu
                 .send(unsafe { libc::pthread_self() })
                 .map_err(io::Error::other)?;
 
-            poll::readable(&targeted_rx, Some(shutdown.borrow_shutdown_eventfd()), None)
+            poll::readable(&targeted_rx, Some(shutdown.borrow_graceful_eventfd()), None)
         });
 
         let bystander = scope.spawn(|| {
-            poll::readable(&bystander_rx, Some(shutdown.borrow_shutdown_eventfd()), None)
+            poll::readable(&bystander_rx, Some(shutdown.borrow_graceful_eventfd()), None)
         });
 
         let targeted_tid = tid_rx.recv().map_err(io::Error::other)?;
