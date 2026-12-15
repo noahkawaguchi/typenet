@@ -1,7 +1,7 @@
 use {super::*, pretty_assertions::assert_eq};
 
 fn client_rst(seq_num: SeqPoint<In>) -> TcpSegment<In> {
-    TcpSegment { seq_num, flags: TcpFlags::Rst, ..CLIENT_PKT }
+    TcpSegment { seq_num, flags: TcpFlags::Rst, ..CLIENT_SEG }
 }
 
 #[test]

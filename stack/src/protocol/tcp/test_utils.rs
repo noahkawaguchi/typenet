@@ -46,9 +46,9 @@ pub(super) const AFTER_HANDSHAKE: ConnState = ConnState {
     },
 };
 
-/// An incoming pure ACK packet from the client (port 1234) to the server (port 80).
-/// `seq_num` and `ack_num` will be 0 if not overridden.
-pub(super) const CLIENT_PKT: TcpSegment<In> = TcpSegment {
+/// An incoming pure ACK segment from the client (port 1234) to the server (port 80). `seq_num` and
+/// `ack_num` will be 0 if not overridden.
+pub(super) const CLIENT_SEG: TcpSegment<In> = TcpSegment {
     ip_pair: Ipv4AddrPair::new(KEY.client_ip, KEY.server_ip),
     src_port: KEY.client_port,
     dst_port: KEY.server_port,
@@ -60,8 +60,8 @@ pub(super) const CLIENT_PKT: TcpSegment<In> = TcpSegment {
     payload: None,
 };
 
-/// An outgoing pure ACK packet from the server (port 80) to the client (port 1234).
-/// `seq_num` and `ack_num` will be 0 if not overridden.
+/// An outgoing pure ACK segment from the server (port 80) to the client (port 1234). `seq_num` and
+/// `ack_num` will be 0 if not overridden.
 pub(super) const SERVER_REPLY: TcpSegment<Out> = TcpSegment {
     ip_pair: Ipv4AddrPair::new(KEY.server_ip, KEY.client_ip),
     src_port: KEY.server_port,
@@ -75,16 +75,16 @@ pub(super) const SERVER_REPLY: TcpSegment<Out> = TcpSegment {
 };
 
 impl TcpSegment<In> {
-    /// A SYN requesting a new connection using the regular `CLIENT_PACKET` consts, which should
+    /// A SYN requesting a new connection using the module's standard test consts, which should
     /// generate a SYN-ACK reply.
-    pub const CLIENT_SYN: Self = Self { flags: TcpFlags::Syn, ..CLIENT_PKT };
+    pub const CLIENT_SYN: Self = Self { flags: TcpFlags::Syn, ..CLIENT_SEG };
 
     /// The handshake-completing ACK matching the module's standard test consts, which should be
     /// accepted if in SYN-RECEIVED by transitioning to ESTABLISHED and replying with `None`.
     pub const CLIENT_ACK_COMPLETING_HANDSHAKE: Self = Self {
         seq_num: CLIENT_ISN.const_add(SYN_BYTE_IN),
         ack_num: SERVER_ISN.const_add(SYN_BYTE_OUT),
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     /// The client's FIN-ACK completing active close after our own FIN was sent (FIN-WAIT-1),
@@ -93,7 +93,7 @@ impl TcpSegment<In> {
         seq_num: CLIENT_ISN.const_add(SYN_BYTE_IN),
         ack_num: SERVER_ISN.const_add(SYN_BYTE_OUT.const_add(FIN_BYTE_OUT)),
         flags: TcpFlags::FinAck,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     /// Encodes `self` into a full IPv4 packet for testing purposes.

@@ -15,7 +15,7 @@ fn fin_ack_in_syn_received_establishes_and_closes_immediately() -> TraceableResu
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         flags: TcpFlags::FinAck,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     assert_eq!(
@@ -61,7 +61,7 @@ fn creates_valid_fin_ack() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         flags: TcpFlags::FinAck,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     assert_eq!(
@@ -106,7 +106,7 @@ fn fin_ack_acks_prior_data_and_advances_snd_una() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
@@ -134,7 +134,7 @@ fn fin_ack_acks_prior_data_and_advances_snd_una() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN + HELLO_LEN_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT + HELLO_LEN_OUT,
         flags: TcpFlags::FinAck,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     client_fin_ack.create_test_reply(&mut connections)?;
@@ -190,7 +190,7 @@ fn out_of_order_fin_ack_gets_duplicate_ack_without_closing() -> TraceableResult 
         seq_num: CLIENT_ISN + SYN_BYTE_IN + HELLO_LEN_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         flags: TcpFlags::FinAck,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     assert_eq!(
@@ -239,7 +239,7 @@ fn out_of_order_fin_ack_with_data_completes_close_once_gap_closes() -> Traceable
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         flags: TcpFlags::FinAck,
         payload: TcpPayload::from_test_str("Hi")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     assert_eq!(
@@ -285,7 +285,7 @@ fn out_of_order_fin_ack_with_data_completes_close_once_gap_closes() -> Traceable
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     assert_eq!(
@@ -331,7 +331,7 @@ fn final_ack_after_fin_ack_removes_connection_and_returns_none() -> TraceableRes
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         flags: TcpFlags::FinAck,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     client_fin_ack.create_test_reply(&mut connections)?;
@@ -354,7 +354,7 @@ fn final_ack_after_fin_ack_removes_connection_and_returns_none() -> TraceableRes
         TcpSegment {
             seq_num: CLIENT_ISN + SYN_BYTE_IN + FIN_BYTE_IN,
             ack_num: SERVER_ISN + SYN_BYTE_OUT + FIN_BYTE_OUT,
-            ..CLIENT_PKT
+            ..CLIENT_SEG
         }
         .create_test_reply(&mut connections)?,
         None
@@ -379,7 +379,7 @@ fn fin_ack_with_data_in_established_echoes_data_and_starts_closing() -> Traceabl
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         flags: TcpFlags::FinAck,
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     assert_eq!(
@@ -443,7 +443,7 @@ fn fin_ack_with_data_in_established_defers_fin_until_remainder_drains() -> Trace
         window: SMALL_WINDOW,
         flags: TcpFlags::FinAck,
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     assert_eq!(
@@ -481,7 +481,7 @@ fn fin_ack_with_data_in_established_defers_fin_until_remainder_drains() -> Trace
         seq_num: CLIENT_ISN + SYN_BYTE_IN + HELLO_LEN_IN + FIN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT + SMALL_WINDOW.into(),
         window: LARGER_WINDOW,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     assert_eq!(
@@ -544,7 +544,7 @@ fn reassembled_backlog_larger_than_one_segment_defers_fin_until_drained() -> Tra
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         flags: TcpFlags::FinAck,
         payload: TcpPayload::from_test_str(&tail_payload)?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     fin_ack_tail.create_test_reply(&mut connections)?;
@@ -554,7 +554,7 @@ fn reassembled_backlog_larger_than_one_segment_defers_fin_until_drained() -> Tra
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str(&gap_payload)?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     let capped_payload = "a".repeat(MAX_PAYLOAD_LEN);
@@ -595,7 +595,7 @@ fn reassembled_backlog_larger_than_one_segment_defers_fin_until_drained() -> Tra
     let window_update = TcpSegment {
         seq_num: CLIENT_ISN + SYN_BYTE_IN + gap_len + tail_len + FIN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT + max_len,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     assert_eq!(

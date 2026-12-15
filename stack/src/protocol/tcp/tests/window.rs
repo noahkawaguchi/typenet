@@ -26,7 +26,7 @@ fn new_ack_adopts_window_from_segment() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
@@ -40,7 +40,7 @@ fn new_ack_adopts_window_from_segment() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN + HELLO_LEN_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT + HELLO_LEN_OUT,
         window: NEW_WND,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     assert_eq!(window_update.create_test_reply(&mut connections)?, None);
@@ -79,7 +79,7 @@ fn stale_segment_does_not_clobber_send_window() -> TraceableResult {
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         window: SeqOffset::new(2000),
         payload: TcpPayload::from_test_str("World")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     assert_eq!(
@@ -123,7 +123,7 @@ fn stale_segment_does_not_clobber_send_window() -> TraceableResult {
             seq_num: CLIENT_ISN + SYN_BYTE_IN + SeqOffset::new(5),
             ack_num: SERVER_ISN + SYN_BYTE_OUT,
             window: SeqOffset::new(9999),
-            ..CLIENT_PKT
+            ..CLIENT_SEG
         }
         .create_test_reply(&mut connections)?,
         None
@@ -156,7 +156,7 @@ fn same_seq_but_fresher_ack_updates_window() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
@@ -168,7 +168,7 @@ fn same_seq_but_fresher_ack_updates_window() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN + HELLO_LEN_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("Hi")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     hi_pkt.create_test_reply(&mut connections)?;
@@ -188,7 +188,7 @@ fn same_seq_but_fresher_ack_updates_window() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN + HELLO_LEN_IN + HI_LEN_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT + HELLO_LEN_OUT,
         window: SeqOffset::new(1000),
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     assert_eq!(window_update_1.create_test_reply(&mut connections)?, None);
@@ -211,7 +211,7 @@ fn same_seq_but_fresher_ack_updates_window() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN + HELLO_LEN_IN + HI_LEN_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT + HELLO_LEN_OUT + HI_LEN_OUT,
         window: SeqOffset::new(2000),
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     assert_eq!(window_update_2.create_test_reply(&mut connections)?, None);
@@ -260,7 +260,7 @@ fn duplicate_ack_updates_window() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
@@ -276,7 +276,7 @@ fn duplicate_ack_updates_window() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN + HELLO_LEN_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         window: NEW_WND,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     assert_eq!(dup_ack_fresh_seq.create_test_reply(&mut connections)?, None);

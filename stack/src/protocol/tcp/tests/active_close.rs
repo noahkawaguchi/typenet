@@ -99,7 +99,7 @@ fn fin_wait_1_to_fin_wait_2_on_ack_of_our_fin() -> TraceableResult {
     let ack_of_fin = TcpSegment {
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT + FIN_BYTE_OUT,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     assert_eq!(ack_of_fin.create_test_reply(&mut connections)?, None);
@@ -125,7 +125,7 @@ fn fin_wait_2_closes_on_fin_ack_from_peer() -> TraceableResult {
     let ack_of_fin = TcpSegment {
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT + FIN_BYTE_OUT,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     assert_eq!(ack_of_fin.create_test_reply(&mut connections)?, None);
@@ -143,7 +143,7 @@ fn fin_wait_2_closes_on_fin_ack_from_peer() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT + FIN_BYTE_OUT,
         flags: TcpFlags::FinAck,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
@@ -175,7 +175,7 @@ fn fin_wait_1_closes_immediately_if_peers_fin_also_acks_ours() -> TraceableResul
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT + FIN_BYTE_OUT,
         flags: TcpFlags::FinAck,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
@@ -207,7 +207,7 @@ fn data_after_our_fin_in_fin_wait_1_is_acked_without_echo() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
@@ -237,7 +237,7 @@ fn data_after_our_fin_in_fin_wait_2_is_acked_without_echo() -> TraceableResult {
     let ack_of_fin = TcpSegment {
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT + FIN_BYTE_OUT,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     assert_eq!(ack_of_fin.create_test_reply(&mut connections)?, None);
@@ -254,7 +254,7 @@ fn data_after_our_fin_in_fin_wait_2_is_acked_without_echo() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT + FIN_BYTE_OUT,
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
@@ -289,7 +289,7 @@ fn fin_ack_with_data_in_fin_wait_1_acking_our_fin_closes_immediately() -> Tracea
         ack_num: SERVER_ISN + SYN_BYTE_OUT + FIN_BYTE_OUT,
         flags: TcpFlags::FinAck,
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
@@ -321,7 +321,7 @@ fn fin_ack_with_data_in_fin_wait_2_advances_rcv_nxt_past_data_and_fin() -> Trace
         TcpSegment {
             seq_num: CLIENT_ISN + SYN_BYTE_IN,
             ack_num: SERVER_ISN + SYN_BYTE_OUT + FIN_BYTE_OUT,
-            ..CLIENT_PKT
+            ..CLIENT_SEG
         }
         .create_test_reply(&mut connections)?,
         None
@@ -333,7 +333,7 @@ fn fin_ack_with_data_in_fin_wait_2_advances_rcv_nxt_past_data_and_fin() -> Trace
         ack_num: SERVER_ISN + SYN_BYTE_OUT + FIN_BYTE_OUT,
         flags: TcpFlags::FinAck,
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 

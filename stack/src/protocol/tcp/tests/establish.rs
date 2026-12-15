@@ -4,7 +4,7 @@ use {super::*, pretty_assertions::assert_eq};
 fn creates_valid_syn_ack() -> TraceableResult {
     let mut connections = TcpConnections::default();
 
-    let reply = TcpSegment { seq_num: CLIENT_ISN, flags: TcpFlags::Syn, ..CLIENT_PKT }
+    let reply = TcpSegment { seq_num: CLIENT_ISN, flags: TcpFlags::Syn, ..CLIENT_SEG }
         .create_test_reply(&mut connections)?;
 
     // seq_num is the random ISN that was stored in the connection table
@@ -32,7 +32,7 @@ fn duplicate_syn_during_syn_received_resends_same_syn_ack() -> TraceableResult {
     let mut connections = TcpConnections::default().with_syn_rcv();
     let initial_state = connections.try_get()?.clone();
 
-    let reply = TcpSegment { seq_num: CLIENT_ISN, flags: TcpFlags::Syn, ..CLIENT_PKT }
+    let reply = TcpSegment { seq_num: CLIENT_ISN, flags: TcpFlags::Syn, ..CLIENT_SEG }
         .create_test_reply(&mut connections)?;
 
     assert_eq!(
@@ -65,7 +65,7 @@ fn handshake_ack_without_data_establishes_connection_and_returns_none() -> Trace
     let handshake_ack = TcpSegment {
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     assert_eq!(handshake_ack.create_test_reply(&mut connections)?, None);
@@ -95,7 +95,7 @@ fn handshake_ack_with_data_establishes_and_echoes() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     assert_eq!(
@@ -140,7 +140,7 @@ fn handshake_ack_with_out_of_order_seq_and_no_data_still_completes_handshake() -
     let out_of_order = TcpSegment {
         seq_num: CLIENT_ISN + SYN_BYTE_IN + SeqOffset::new(1),
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     assert_eq!(
@@ -183,7 +183,7 @@ fn acceptable_seq_but_unacceptable_ack_in_syn_rcv_gets_rst() -> TraceableResult 
         let initial_state = connections.try_get()?.clone();
 
         // SEG.ACK doesn't acknowledge our SYN-ACK
-        let reply = TcpSegment { seq_num: client_seq, ack_num: SERVER_ISN, ..CLIENT_PKT }
+        let reply = TcpSegment { seq_num: client_seq, ack_num: SERVER_ISN, ..CLIENT_SEG }
             .create_test_reply(&mut connections)?;
 
         assert_eq!(
@@ -213,7 +213,7 @@ fn out_of_order_fin_ack_in_syn_rcv_still_completes_handshake_and_records_fin() -
         seq_num: CLIENT_ISN + SYN_BYTE_IN + SeqOffset::new(1),
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         flags: TcpFlags::FinAck,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     assert_eq!(
@@ -257,7 +257,7 @@ fn out_of_order_handshake_ack_with_data_still_completes_handshake_and_buffers_da
         seq_num: CLIENT_ISN + SYN_BYTE_IN + SeqOffset::new(1),
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     assert_eq!(
@@ -311,7 +311,7 @@ fn out_of_order_handshake_completing_ack_is_echoed_once_gap_closes() -> Traceabl
         seq_num: CLIENT_ISN + SYN_BYTE_IN + HELLO_LEN_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("Hi")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
@@ -330,7 +330,7 @@ fn out_of_order_handshake_completing_ack_is_echoed_once_gap_closes() -> Traceabl
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
