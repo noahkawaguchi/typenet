@@ -117,9 +117,8 @@ mod tests {
 
     #[test]
     #[ignore = "requires TUN setup"]
-    fn successfully_attaches_to_existing_tun() -> TraceableResult {
-        assert_matches!(attach(&Config::load()?.tun_name), Ok(_));
-        Ok(())
+    fn successfully_attaches_to_existing_tun() {
+        assert_matches!(Config::load().and_then(|cfg| attach(&cfg.tun_name)), Ok(_));
     }
 
     #[test]
