@@ -289,7 +289,8 @@ impl Logger {
     }
 }
 
-/// Proves that the `Wrapping<u128>` fields of `PktStats` cannot realistically wrap.
+/// Confirms at compile time that the `Wrapping<u128>` fields of `PktStats` cannot realistically
+/// wrap.
 #[expect(
     clippy::assertions_on_constants,
     reason = "prove that sending and receiving 1 trillion packets every microsecond for 1 \

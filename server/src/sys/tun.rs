@@ -89,6 +89,23 @@ pub fn attach(device_name: &str) -> TraceableResult<File> {
 )]
 const fn u8_to_c_char(b: u8) -> libc::c_char { b as libc::c_char }
 
+/// Causes a compilation error if the two arguments are not of the same type.
+#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")))]
+const fn same_type<T: Copy>(_: T, _: T) {}
+
+/// Compile time sanity check that C `char` is unsigned on `aarch64` Linux.
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+const _: () = same_type(libc::c_char::MAX, u8::MAX);
+
+/// Compile time sanity check that C `char` is signed on `x86_64` Linux.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const _: () = same_type(libc::c_char::MAX, i8::MAX);
+
+/// Compile time sanity check that C `size_t` is equivalent to Rust `usize` on both `aarch64` Linux
+/// and `x86_64` Linux.
+#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")))]
+const _: () = same_type(libc::size_t::MAX, usize::MAX);
+
 #[cfg(test)]
 mod tests {
     use {super::*, crate::config::Config, pretty_assertions::assert_matches};
@@ -138,21 +155,4 @@ mod tests {
 
         Ok(())
     }
-
-    /// Causes a compilation error if the two arguments are not of the same type.
-    #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")))]
-    const fn same_type<T: Copy>(_: T, _: T) {}
-
-    /// Sanity check that C `char` is unsigned on `aarch64` Linux.
-    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
-    const _: () = same_type(libc::c_char::MAX, u8::MAX);
-
-    /// Sanity check that C `char` is signed on `x86_64` Linux.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    const _: () = same_type(libc::c_char::MAX, i8::MAX);
-
-    /// Sanity check that C `size_t` is equivalent to Rust `usize` on both `aarch64` Linux and
-    /// `x86_64` Linux.
-    #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")))]
-    const _: () = same_type(libc::size_t::MAX, usize::MAX);
 }

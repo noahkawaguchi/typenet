@@ -4,11 +4,10 @@
 pub fn calculate(data: &[u8]) -> u16 {
     const BYTES_PER_U64: usize = 64 / 8;
 
-    /// As stated [in the Rust Reference](https://doc.rust-lang.org/reference/behavior-considered-undefined.html#r-undefined.dangling.alloc-limit),
-    /// the dynamic size of a Rust value cannot exceed `isize::MAX`. The worst case input would be
-    /// `0xFF` repeated `isize::MAX` times. By using a 128-bit accumulator and 64-bit addends,
-    /// accumulator overflow is impossible.
-    #[cfg(test)]
+    /// Confirms at compile time that by using a 128-bit accumulator and 64-bit addends,
+    /// accumulator overflow is impossible. As stated [in the Rust Reference](https://doc.rust-lang.org/reference/behavior-considered-undefined.html#r-undefined.dangling.alloc-limit),
+    /// the dynamic size of a Rust value cannot exceed `isize::MAX`. Therefore, the worst case input
+    /// would be `0xFF` repeated `isize::MAX` times.
     const _: () = {
         let max_u64_count = (isize::MAX as u128).div_ceil(BYTES_PER_U64 as u128);
         let (max_sum, overflowed) = max_u64_count.overflowing_mul(u64::MAX as u128);
@@ -21,9 +20,8 @@ pub fn calculate(data: &[u8]) -> u16 {
         /// Folds the bottom two 16-bit lanes together.
         const fn fold(y: u128) -> u128 { (y & 0xFFFF).wrapping_add(y >> 16) }
 
-        /// Confirms that there can be at most eight function calls in the worst case, so stack
-        /// overflow is not a concern here despite the recursion.
-        #[cfg(test)]
+        /// Confirms at compile time that there can be at most eight function calls in the worst
+        /// case, so stack overflow is not a concern here despite the recursion.
         const _: () = assert!(fold(fold(fold(fold(fold(fold(fold(fold(u128::MAX)))))))) == 0xFFFF);
 
         #[expect(clippy::cast_possible_truncation, reason = "truncation desired after folding")]
@@ -61,10 +59,10 @@ pub const DEFERRED_CARRIES_MAX_BYTES: usize =
 #[cfg(any(test, feature = "bench-internals"))]
 const fn one_carry_fold(x: u32) -> u32 { (x & 0xFFFF).wrapping_add(x >> 16) }
 
-/// Confirms that no more than two folds are necessary for a 32-bit accumulator because in the worst
-/// case, `0xFFFF_FFFF`, folding once results in `0x1_FFFE` and folding twice results in `0xFFFF`,
-/// fitting exactly into 16 bits.
-#[cfg(test)]
+/// Confirms at compile time that no more than two folds are necessary for a 32-bit accumulator
+/// because in the worst case, `0xFFFF_FFFF`, folding once results in `0x1_FFFE` and folding twice
+/// results in `0xFFFF`, fitting exactly into 16 bits.
+#[cfg(any(test, feature = "bench-internals"))]
 const _: () = assert!(one_carry_fold(one_carry_fold(u32::MAX)) == 0xFFFF);
 
 /// Internet checksum implementation that uses a 16-bit accumulator, detecting any overflow and
