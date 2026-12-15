@@ -2,8 +2,7 @@ use std::{
     any::Any,
     backtrace::{Backtrace, BacktraceStatus},
     borrow::Cow,
-    fmt::{self, Write as _},
-    io, num,
+    fmt, io, num,
 };
 
 /// # Errors
@@ -41,8 +40,7 @@ pub struct TraceableError {
 
 impl fmt::Debug for TraceableError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.error.fmt(f)?;
-        f.write_char('\n')?;
+        writeln!(f, "{:?}", self.error)?;
 
         match self.backtrace.status() {
             BacktraceStatus::Captured => {
@@ -68,7 +66,7 @@ impl fmt::Debug for TraceableError {
 }
 
 impl fmt::Display for TraceableError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { self.error.fmt(f) }
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { fmt::Display::fmt(&self.error, f) }
 }
 
 #[cfg(any(test, feature = "test-utils"))]
@@ -128,8 +126,8 @@ impl From<Cow<'static, str>> for TraceableErrorKind {
 impl fmt::Debug for TraceableErrorKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Static(s) => s.fmt(f),
-            Self::Dynamic(s) => s.fmt(f),
+            Self::Static(s) => fmt::Debug::fmt(s, f),
+            Self::Dynamic(s) => fmt::Debug::fmt(s, f),
             Self::Io(e) => write!(f, "I/O error: {e:?}"),
             Self::TryFromInt(e) => write!(f, "integer conversion error: {e:?}"),
             Self::Fmt(e) => write!(f, "formatting error: {e:?}"),
@@ -140,8 +138,8 @@ impl fmt::Debug for TraceableErrorKind {
 impl fmt::Display for TraceableErrorKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Static(s) => s.fmt(f),
-            Self::Dynamic(s) => s.fmt(f),
+            Self::Static(s) => fmt::Display::fmt(s, f),
+            Self::Dynamic(s) => fmt::Display::fmt(s, f),
             Self::Io(e) => write!(f, "I/O error: {e}"),
             Self::TryFromInt(e) => write!(f, "integer conversion error: {e}"),
             Self::Fmt(e) => write!(f, "formatting error: {e}"),
