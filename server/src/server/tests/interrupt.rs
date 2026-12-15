@@ -15,7 +15,7 @@ fn first_interrupt_with_established_connection_sends_fin_ack_and_continues() -> 
         TcpConnections::default().after_handshake(),
         &mut device,
         |_, _, _| poll.next(),
-        || true,
+        || ShutdownStage::Graceful,
         IMMEDIATE_GRACE_PERIOD,
     )?;
 
@@ -32,11 +32,11 @@ fn first_interrupt_with_established_connection_sends_fin_ack_and_continues() -> 
 }
 
 #[test]
-fn second_interrupt_while_draining_does_not_resend_or_exit() -> TraceableResult {
-    // The first interrupt begins draining and sends FIN-ACK. The second interrupt, arriving while
-    // still draining, should neither resend the FIN-ACK nor break the loop. The third, unrelated
-    // poll error ends the loop deterministically and proves that the second interrupt didn't
-    // already cause an exit.
+fn unrelated_interrupt_while_draining_does_not_resend_or_exit() -> TraceableResult {
+    // The first interrupt begins draining and sends FIN-ACK. The second interrupt arrives while
+    // still draining but with the stage still graceful, so it came from some other signal. It
+    // should neither resend the FIN-ACK nor break the loop. The third, unrelated poll error ends
+    // the loop deterministically and proves that the second interrupt didn't already cause an exit.
 
     const MESSAGE: &str = "boom, unrelated to shutdown";
 
@@ -56,7 +56,7 @@ fn second_interrupt_while_draining_does_not_resend_or_exit() -> TraceableResult 
                 poll_calls.set(poll_calls.get() + 1);
                 poll.next()
             },
-            || true,
+            || ShutdownStage::Graceful,
             ONE_YEAR_GRACE_PERIOD,
         ),
         Err(e) if e.to_string().contains(MESSAGE),
@@ -93,7 +93,7 @@ fn interrupt_with_no_established_connections_exits_immediately() -> TraceableRes
             TcpConnections::default(),
             &mut device,
             |_, _, _| poll.next(),
-            || true,
+            || ShutdownStage::Graceful,
             IMMEDIATE_GRACE_PERIOD,
         ),
         Ok(()),
@@ -110,7 +110,7 @@ fn interrupt_with_no_established_connections_exits_immediately() -> TraceableRes
 
 #[test]
 fn interrupt_unrelated_to_shutdown_is_ignored() -> TraceableResult {
-    // The shutdown check only starts returning `true` on the second poll call, so the first
+    // The shutdown check only starts returning graceful on the second poll call, so the first
     // interruption must be treated as an unrelated signal (just continue) rather than the start of
     // a shutdown. Connections start empty so that, if the first interrupt were wrongly treated as
     // real, the server would exit immediately (after only one poll call) instead of needing the
@@ -132,7 +132,9 @@ fn interrupt_unrelated_to_shutdown_is_ignored() -> TraceableResult {
             poll_calls.set(poll_calls.get() + 1);
             poll.next()
         },
-        || poll_calls.get() >= 2,
+        || {
+            if poll_calls.get() >= 2 { ShutdownStage::Graceful } else { ShutdownStage::Running }
+        },
         IMMEDIATE_GRACE_PERIOD,
     )?;
 
@@ -154,7 +156,7 @@ fn read_interrupt_reaches_the_same_shutdown_handling_as_poll_interrupt() -> Trac
         TcpConnections::default(),
         &mut device,
         |_, _, _| poll.next(),
-        || true,
+        || ShutdownStage::Graceful,
         IMMEDIATE_GRACE_PERIOD,
     )?;
 

@@ -22,6 +22,7 @@ fn poll_is_interrupted_by_sigint_instead_of_restarted() -> TraceableResult {
     let _shutdown = ShutdownSignal::install()?; // `SA_RESTART` unset
 
     let (_tx, rx) = UnixStream::pair()?;
+    let (_shutdown_tx, shutdown_rx) = UnixStream::pair()?;
     let (tid_tx, tid_rx) = mpsc::channel();
 
     let poller = thread::spawn(move || {
@@ -30,7 +31,7 @@ fn poll_is_interrupted_by_sigint_instead_of_restarted() -> TraceableResult {
             .send(unsafe { libc::pthread_self() })
             .map_err(io::Error::other)?;
 
-        poll::readable(&rx, None, None)
+        poll::readable(&rx, &shutdown_rx, None)
     });
 
     let tid = tid_rx.recv().map_err(io::Error::other)?;

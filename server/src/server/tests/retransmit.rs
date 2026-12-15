@@ -17,7 +17,7 @@ fn due_retransmission_is_sent_as_real_io() -> TraceableResult {
             TcpConnections::test_new(Duration::ZERO, 5).with_syn_rcv(),
             &mut device,
             |_, _, _| poll.next(),
-            || false,
+            || ShutdownStage::Running,
             ONE_YEAR_GRACE_PERIOD,
         ),
         Err(e) if e.to_string().contains(MESSAGE)
@@ -51,7 +51,7 @@ fn retransmission_does_not_drop_the_connection() -> TraceableResult {
             TcpConnections::test_new(Duration::ZERO, 5).with_syn_rcv(),
             &mut device,
             |_, _, _| poll.next(),
-            || false,
+            || ShutdownStage::Running,
             ONE_YEAR_GRACE_PERIOD,
         ),
         Err(e) if e.to_string().contains(MESSAGE)
@@ -93,7 +93,7 @@ fn gives_up_and_drops_connection_after_max_retries() -> TraceableResult {
         TcpConnections::test_new(Duration::ZERO, 2).with_syn_rcv(),
         &mut device,
         |_, _, _| poll.next(),
-        || true,
+        || ShutdownStage::Graceful,
         ONE_YEAR_GRACE_PERIOD,
     )?;
 

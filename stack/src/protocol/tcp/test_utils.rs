@@ -143,6 +143,15 @@ impl TcpSegment<Out> {
         ..SERVER_REPLY
     };
 
+    /// The server's bare RST aborting the standard connection in ESTABLISHED right after the
+    /// handshake, using the module's standard test consts.
+    pub const SERVER_RST_ABORTING_ESTABLISHED: Self = Self {
+        seq_num: SERVER_ISN.const_add(SYN_BYTE_OUT),
+        ack_num: SeqPoint::new(0),
+        flags: TcpFlags::Rst,
+        ..SERVER_REPLY
+    };
+
     /// The server's bare RST aborting the standard connection in FIN-WAIT-1 after it actively
     /// initiated close right after the handshake, using the module's standard test consts.
     pub const SERVER_RST_ABORTING_FIN_WAIT_1: Self = Self {

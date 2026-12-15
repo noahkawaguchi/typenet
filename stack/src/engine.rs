@@ -24,8 +24,8 @@ pub struct PacketOutcome<'a> {
 /// The result of deciding how to react to a shutdown signal.
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 pub enum ShutdownOutcome {
-    /// A previous call already started draining, and there is `time_left` until the deadline.
-    AlreadyDraining { time_left: Duration },
+    /// A previous call already started draining, so nothing new needs to happen.
+    AlreadyDraining,
 
     /// This was the first call to result in active close, and at least one connection is still
     /// closing.
@@ -148,8 +148,8 @@ impl<A: Application> Engine<A> {
     ///
     /// Returns `Err` for arithmetic overflow in the shutdown timer.
     pub fn handle_shutdown(&mut self, now: Instant) -> TraceableResult<ShutdownOutcome> {
-        Ok(if let Some(deadline) = self.shutdown_deadline {
-            ShutdownOutcome::AlreadyDraining { time_left: deadline.saturating_duration_since(now) }
+        Ok(if self.shutdown_deadline.is_some() {
+            ShutdownOutcome::AlreadyDraining
         } else {
             let to_send = OutgoingTcpPkts::new(self.tcp_connections.close_all());
 
@@ -440,20 +440,20 @@ mod tests {
         }
 
         #[test]
-        fn second_call_reports_time_left_without_resending() -> TraceableResult {
+        fn second_call_reports_already_draining_without_resending_or_moving_deadline()
+        -> TraceableResult {
             let mut engine = test_engine(TcpConnections::default().after_handshake());
             let now = Instant::now();
             engine.handle_shutdown(now)?;
 
-            let later = now + Duration::from_secs(5);
             let expected_deadline = now.try_add(ONE_YEAR_GRACE_PERIOD)?;
 
             assert_eq!(
-                engine.handle_shutdown(later)?,
-                ShutdownOutcome::AlreadyDraining {
-                    time_left: expected_deadline.saturating_duration_since(later),
-                }
+                engine.handle_shutdown(now + Duration::from_secs(5))?,
+                ShutdownOutcome::AlreadyDraining
             );
+
+            assert_eq!(engine.shutdown_deadline, Some(expected_deadline));
 
             Ok(())
         }
