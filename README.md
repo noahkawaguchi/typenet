@@ -16,6 +16,7 @@ Typenet is a userspace IPv4/ICMP/TCP/UDP implementation and echo server that ope
 8. [Performance](#performance)
 9. [CI and Development](#ci-and-development)
 10. [Demos](#demos)
+11. [RFCs and Prior Art](#rfcs-and-prior-art)
 
 ## Goals and Non-Goals
 
@@ -948,3 +949,22 @@ TCP | 45952 -> 8080 | seq=3,407,601,062 ack=948,925,594 win=63,784 | ACK
 ```
 
 </details>
+
+## RFCs and Prior Art
+
+Main RFCs for each of the protocols this project (incompletely) implements:
+
+- IPv4: [RFC 791](https://datatracker.ietf.org/doc/html/rfc791)
+- ICMP (v4): [RFC 792](https://datatracker.ietf.org/doc/html/rfc792)
+- TCP: [RFC 9293](https://datatracker.ietf.org/doc/html/rfc9293)
+- UDP: [RFC 768](https://datatracker.ietf.org/doc/html/rfc768)
+
+Some relevant prior art:
+
+- [`net/ipv4` in the Linux kernel source tree](https://elixir.bootlin.com/linux/latest/source/net/ipv4) (contains the kernel's core implementations of the protocols above)
+- [smoltcp](https://github.com/smoltcp-rs/smoltcp) (no heap requirement, primarily targets microcontrollers)
+- Jon Gjengset's "Implementing TCP in Rust" streams:
+  [part 1](https://youtu.be/bzja9fQWzdA)
+  [part 2](https://youtu.be/OCpt1I0MWXE)
+  [part 3](https://youtu.be/8GE6ltLRJA4)
+  [repository](https://github.com/jonhoo/rust-tcp)
