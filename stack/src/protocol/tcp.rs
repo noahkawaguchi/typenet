@@ -45,6 +45,10 @@ use {
 /// The minimum number of bytes in a TCP header (no options).
 const TCP_HDR_MIN_LEN: u8 = 20;
 
+/// The minimum valid value for the data offset field (the minimum TCP header length in 32-bit
+/// words).
+const MIN_DATA_OFFSET: u8 = TCP_HDR_MIN_LEN / 4;
+
 /// The single phantom byte consumed by SYN in the outgoing stream.
 const SYN_BYTE_OUT: SeqOffset<u32, Out> = SeqOffset::new(1);
 
@@ -185,8 +189,13 @@ impl<D: Direction> TcpSegment<D> {
 
         ensure(pseudo_hdr_cksum(data, ip_pair, Protocol::Tcp)? == 0, || "invalid TCP checksum")?;
 
-        // Convert length in 32-bit words in the upper 4 bits to length in bytes in the full 8 bits
-        let offset_bytes = tcp_hdr[12] >> 4 << 2;
+        let data_offset = tcp_hdr[12] >> 4;
+
+        ensure(data_offset >= MIN_DATA_OFFSET, || {
+            format!("TCP data offset must be at least {MIN_DATA_OFFSET}, got {data_offset}")
+        })?;
+
+        let offset_bytes = data_offset << 2; // Convert 32-bit words to bytes
 
         Ok(Self {
             ip_pair,
@@ -206,12 +215,10 @@ impl<D: Direction> TcpSegment<D> {
             offset_bytes,
             flags: tcp_hdr[13].try_into()?,
             window: SeqOffset::new(u16::from_be_bytes([tcp_hdr[14], tcp_hdr[15]])),
-            payload: TcpPayload::try_from_iter(
-                data.get(offset_bytes.into()..)
-                    .into_iter()
-                    .flatten()
-                    .copied(),
-            )?,
+            payload: data
+                .split_at_checked(offset_bytes.into())
+                .ok_or_else(|| "TCP data shorter than its data offset".into())
+                .and_then(|(_, payload)| TcpPayload::try_from_iter(payload.iter().copied()))?,
         })
     }
 

@@ -154,3 +154,43 @@ fn fails_for_zero_destination_port() {
         Err(e) if e.to_string().contains("destination port")
     );
 }
+
+#[test]
+fn fails_if_data_offset_too_small() {
+    #[rustfmt::skip]
+        const DATA: [u8; 20] = [
+            0x04, 0xD2,                       // Source port: 1234
+            0x00, 0x50,                       // Dest port: 80
+            0xFF, 0xFF, 0xFF, 0xFF,           // Sequence number: `u32::MAX`
+            0xFE, 0xDC, 0xBA, 0x98,           // Ack number: 4_275_878_552
+            0x40, 0x10,                       // Data offset: 4 (below the minimum of 5), Flags: ACK
+            0xFF, 0xFF,                       // Window size
+            0xED, 0x3A,                       // Checksum (valid for this segment and IP pair)
+            0x00, 0x00,                       // Urgent pointer
+        ];
+
+    assert_matches!(
+        TcpSegment::parse(&DATA, IP_PAIR_IN),
+        Err(e) if e.to_string().contains("data offset must be at least")
+    );
+}
+
+#[test]
+fn fails_if_shorter_than_data_offset() {
+    #[rustfmt::skip]
+        const DATA: [u8; 20] = [
+            0x04, 0xD2,                // Source port: 1234
+            0x00, 0x50,                // Dest port: 80
+            0xFF, 0xFF, 0xFF, 0xFF,    // Sequence number: `u32::MAX`
+            0xFE, 0xDC, 0xBA, 0x98,    // Ack number: 4_275_878_552
+            0x60, 0x10,                // Data offset: 6 (24 bytes, but only 20 present), Flags: ACK
+            0xFF, 0xFF,                // Window size
+            0xCD, 0x3A,                // Checksum (valid for this segment and IP pair)
+            0x00, 0x00,                // Urgent pointer
+        ];
+
+    assert_matches!(
+        TcpSegment::parse(&DATA, IP_PAIR_IN),
+        Err(e) if e.to_string().contains("shorter than its data offset")
+    );
+}
