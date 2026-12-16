@@ -9,7 +9,7 @@ fn creates_valid_data_echo() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
@@ -34,7 +34,7 @@ fn reply_payload_is_what_the_application_returns_not_just_echo() -> TraceableRes
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_reply(&mut ShoutingTestApp, &mut connections)?;
 
@@ -63,7 +63,7 @@ fn pure_ack_on_established_connection_returns_none() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
@@ -74,7 +74,7 @@ fn pure_ack_on_established_connection_returns_none() -> TraceableResult {
     let pure_ack = TcpSegment {
         seq_num: CLIENT_ISN + SYN_BYTE_IN + HELLO_LEN_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT + HELLO_LEN_OUT,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     assert_eq!(pure_ack.create_test_reply(&mut connections)?, None);
@@ -109,7 +109,7 @@ fn consecutive_replies_use_snd_nxt_for_seq_num() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
@@ -138,7 +138,7 @@ fn consecutive_replies_use_snd_nxt_for_seq_num() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN + HELLO_LEN_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("Hi")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
@@ -174,7 +174,7 @@ fn old_ack_num_does_not_regress_snd_una() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
@@ -203,7 +203,7 @@ fn old_ack_num_does_not_regress_snd_una() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN + HELLO_LEN_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT + HELLO_LEN_OUT,
         payload: TcpPayload::from_test_str("Hi")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     let reply2 = hi_pkt.create_test_reply(&mut connections)?;
@@ -238,7 +238,7 @@ fn old_ack_num_does_not_regress_snd_una() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN + HELLO_LEN_IN + HI_LEN_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("Hey")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
@@ -279,14 +279,14 @@ fn duplicate_data_pkt_gets_duplicate_ack_without_echo() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     let hi = TcpSegment {
         seq_num: CLIENT_ISN + SYN_BYTE_IN + HELLO_LEN_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT + HELLO_LEN_OUT,
         payload: TcpPayload::from_test_str("Hi")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     // First packet: "Hello" (seq=CLIENT_ISN+1) -> rcv_nxt advances to CLIENT_ISN+6, snd_nxt
@@ -345,7 +345,7 @@ fn stale_pure_ack_gets_duplicate_ack_without_updating_state() -> TraceableResult
         seq_num: CLIENT_ISN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         window: SeqOffset::new(1234),
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     assert_eq!(
@@ -383,7 +383,7 @@ fn ack_for_unsent_data_is_dropped_and_gets_current_state_reply() -> TraceableRes
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SeqOffset::new(20),
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
@@ -427,7 +427,7 @@ fn wraparound_ack_for_unsent_data_is_still_rejected() -> TraceableResult {
     connections.test_insert(initial_state.clone());
 
     // ack=0 wraps 1 past SND.NXT=`u32::MAX`
-    let reply = TcpSegment { seq_num: CLIENT_ISN + SYN_BYTE_IN, ..CLIENT_PKT }
+    let reply = TcpSegment { seq_num: CLIENT_ISN + SYN_BYTE_IN, ..CLIENT_SEG }
         .create_test_reply(&mut connections)?;
 
     assert_eq!(
@@ -454,7 +454,7 @@ fn data_pkt_for_unknown_connection_gets_rst() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
@@ -481,7 +481,7 @@ fn out_of_order_data_is_buffered_and_gets_duplicate_ack() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN + HELLO_LEN_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("Hi")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
@@ -515,7 +515,7 @@ fn buffered_out_of_order_data_is_echoed_once_gap_closes() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN + HELLO_LEN_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("Hi")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
@@ -523,7 +523,7 @@ fn buffered_out_of_order_data_is_echoed_once_gap_closes() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
@@ -559,7 +559,7 @@ fn out_of_order_reassembly_respects_app_logic() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN + SeqOffset::new(3),
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("lo")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_reply(&mut app, &mut connections)?;
 
@@ -567,7 +567,7 @@ fn out_of_order_reassembly_respects_app_logic() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("hel")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_reply(&mut app, &mut connections)?;
 
@@ -605,7 +605,7 @@ fn seq_one_before_rcv_nxt_is_rejected() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN - SeqOffset::new(1),
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("Hi")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
@@ -643,7 +643,7 @@ fn seq_at_last_acceptable_offset_is_still_buffered() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN + TcpSegment::<Out>::RCV_WND.into() - SeqOffset::new(1),
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("Hi")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     assert_eq!(
@@ -695,7 +695,7 @@ fn seq_at_first_unacceptable_offset_is_rejected() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN + TcpSegment::<Out>::RCV_WND.into(),
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("Hi")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 

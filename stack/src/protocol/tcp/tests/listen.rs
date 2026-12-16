@@ -34,7 +34,7 @@ fn syn_to_closed_port_refused_with_rst_ack() -> TraceableResult {
     ] {
         let mut connections = TcpConnections::default().with_listen_ports(listen_ports);
 
-        let reply = TcpSegment { seq_num: CLIENT_ISN, flags: TcpFlags::Syn, ..CLIENT_PKT }
+        let reply = TcpSegment { seq_num: CLIENT_ISN, flags: TcpFlags::Syn, ..CLIENT_SEG }
             .create_test_reply(&mut connections)?;
 
         assert_eq!(
@@ -66,7 +66,7 @@ fn syn_with_payload_to_closed_port_acks_syn_and_payload() -> TraceableResult {
         seq_num: CLIENT_ISN,
         flags: TcpFlags::Syn,
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
@@ -92,7 +92,7 @@ fn ack_to_closed_port_gets_plain_rst() -> TraceableResult {
     let mut connections =
         TcpConnections::default().with_listen_ports(TcpListenPorts::Ports(HashSet::new()));
 
-    let reply = TcpSegment { seq_num: CLIENT_ISN, ack_num: SERVER_ISN, ..CLIENT_PKT }
+    let reply = TcpSegment { seq_num: CLIENT_ISN, ack_num: SERVER_ISN, ..CLIENT_SEG }
         .create_test_reply(&mut connections)?;
 
     assert_eq!(

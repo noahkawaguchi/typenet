@@ -59,7 +59,7 @@ fn partial_ack_after_sending_our_fin_does_not_close_or_reset() -> TraceableResul
         let partial_ack = TcpSegment {
             seq_num: CLIENT_ISN + SYN_BYTE_IN,
             ack_num: SERVER_ISN + SYN_BYTE_OUT,
-            ..CLIENT_PKT
+            ..CLIENT_SEG
         };
 
         assert_eq!(
@@ -96,7 +96,7 @@ fn stale_retransmission_after_sending_our_fin_gets_duplicate_ack() -> TraceableR
             seq_num: CLIENT_ISN,
             ack_num: SERVER_ISN + SYN_BYTE_OUT,
             payload: TcpPayload::from_test_str("stale")?,
-            ..CLIENT_PKT
+            ..CLIENT_SEG
         };
 
         assert_eq!(
@@ -140,7 +140,7 @@ fn stale_retransmission_in_close_wait_gets_duplicate_ack_not_rst() -> TraceableR
         seq_num: CLIENT_ISN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("stale")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     assert_eq!(
@@ -175,7 +175,7 @@ fn stale_pure_ack_after_sending_our_fin_gets_duplicate_ack() -> TraceableResult 
             seq_num: CLIENT_ISN,
             ack_num: SERVER_ISN + SYN_BYTE_OUT,
             window: SeqOffset::new(1234),
-            ..CLIENT_PKT
+            ..CLIENT_SEG
         };
 
         assert_eq!(
@@ -221,7 +221,7 @@ fn stale_pure_ack_in_close_wait_gets_duplicate_ack() -> TraceableResult {
         seq_num: CLIENT_ISN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         window: SeqOffset::new(1234),
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     assert_eq!(
@@ -276,7 +276,7 @@ fn out_of_order_data_or_fin_in_fin_wait_gets_duplicate_ack() -> TraceableResult 
                 ack_num: SERVER_ISN + SYN_BYTE_OUT,
                 flags,
                 payload: TcpPayload::from_test_str(payload_str)?,
-                ..CLIENT_PKT
+                ..CLIENT_SEG
             };
 
             assert_eq!(
@@ -311,7 +311,7 @@ fn out_of_order_data_or_fin_in_fin_wait_gets_duplicate_ack() -> TraceableResult 
                 seq_num: CLIENT_ISN + SYN_BYTE_IN,
                 ack_num: SERVER_ISN + SYN_BYTE_OUT,
                 payload: TcpPayload::from_test_str("Hello")?,
-                ..CLIENT_PKT
+                ..CLIENT_SEG
             };
 
             assert_eq!(
@@ -367,7 +367,7 @@ fn out_of_order_data_or_fin_acking_our_fin_moves_fin_wait_1_to_fin_wait_2() -> T
             ack_num: SERVER_ISN + SYN_BYTE_OUT + FIN_BYTE_OUT,
             flags,
             payload: TcpPayload::from_test_str(payload_str)?,
-            ..CLIENT_PKT
+            ..CLIENT_SEG
         };
 
         assert_eq!(
@@ -426,7 +426,7 @@ fn data_or_fin_after_peers_fin_is_ignored() -> TraceableResult {
                 ack_num: SERVER_ISN + SYN_BYTE_OUT,
                 flags,
                 payload: TcpPayload::from_test_str(payload_str)?,
-                ..CLIENT_PKT
+                ..CLIENT_SEG
             };
 
             assert_eq!(
@@ -484,7 +484,7 @@ fn data_or_fin_after_peers_fin_acking_our_fin_removes_connection() -> TraceableR
                     ack_num: SERVER_ISN + SYN_BYTE_OUT + FIN_BYTE_OUT,
                     flags,
                     payload: TcpPayload::from_test_str(payload_str)?,
-                    ..CLIENT_PKT
+                    ..CLIENT_SEG
                 }
                 .create_test_reply(&mut connections)?,
                 None,
@@ -535,7 +535,7 @@ fn data_or_fin_in_close_wait_is_ignored_with_duplicate_ack() -> TraceableResult 
             window: SeqOffset::new(0),
             flags,
             payload: TcpPayload::from_test_str(payload_str)?,
-            ..CLIENT_PKT
+            ..CLIENT_SEG
         };
 
         assert_eq!(
@@ -602,7 +602,7 @@ fn data_or_fin_in_close_wait_opening_window_drains_and_sends_our_fin() -> Tracea
             ack_num: SERVER_ISN + SYN_BYTE_OUT,
             flags,
             payload: TcpPayload::from_test_str(payload_str)?,
-            ..CLIENT_PKT
+            ..CLIENT_SEG
         };
 
         assert_eq!(

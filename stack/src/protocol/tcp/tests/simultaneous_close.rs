@@ -12,7 +12,7 @@ fn simultaneous_close_transitions_through_closing_to_closed() -> TraceableResult
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         flags: TcpFlags::FinAck,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     assert_eq!(
@@ -40,7 +40,7 @@ fn simultaneous_close_transitions_through_closing_to_closed() -> TraceableResult
         TcpSegment {
             seq_num: CLIENT_ISN + SYN_BYTE_IN + FIN_BYTE_IN,
             ack_num: SERVER_ISN + SYN_BYTE_OUT + FIN_BYTE_OUT,
-            ..CLIENT_PKT
+            ..CLIENT_SEG
         }
         .create_test_reply(&mut connections)?,
         None
@@ -67,7 +67,7 @@ fn fin_ack_with_data_in_fin_wait_1_advances_rcv_nxt_past_data_and_fin() -> Trace
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         flags: TcpFlags::FinAck,
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     assert_eq!(

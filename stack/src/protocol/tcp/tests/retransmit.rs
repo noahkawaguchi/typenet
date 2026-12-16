@@ -4,7 +4,7 @@ use {super::*, pretty_assertions::assert_eq};
 fn syn_ack_is_resent_while_due() -> TraceableResult {
     let mut connections = TcpConnections::test_new(Duration::ZERO, 5);
 
-    TcpSegment { seq_num: CLIENT_ISN, flags: TcpFlags::Syn, ..CLIENT_PKT }
+    TcpSegment { seq_num: CLIENT_ISN, flags: TcpFlags::Syn, ..CLIENT_SEG }
         .create_test_reply(&mut connections)?;
 
     let isn = connections.try_get()?.data.snd_una;
@@ -31,13 +31,13 @@ fn syn_ack_is_resent_while_due() -> TraceableResult {
 fn pending_segment_is_cleared_once_acked() -> TraceableResult {
     let mut connections = TcpConnections::test_new(Duration::ZERO, 5);
 
-    TcpSegment { seq_num: CLIENT_ISN, flags: TcpFlags::Syn, ..CLIENT_PKT }
+    TcpSegment { seq_num: CLIENT_ISN, flags: TcpFlags::Syn, ..CLIENT_SEG }
         .create_test_reply(&mut connections)?;
 
     let isn = connections.try_get()?.data.snd_una;
 
     // Handshake ACK completes the connection and should clear the pending SYN-ACK
-    TcpSegment { seq_num: CLIENT_ISN + SYN_BYTE_IN, ack_num: isn + SYN_BYTE_OUT, ..CLIENT_PKT }
+    TcpSegment { seq_num: CLIENT_ISN + SYN_BYTE_IN, ack_num: isn + SYN_BYTE_OUT, ..CLIENT_SEG }
         .create_test_reply(&mut connections)?;
 
     assert!(
@@ -56,7 +56,7 @@ fn data_echo_is_resent_unchanged() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
@@ -112,7 +112,7 @@ fn multiple_unacked_segments_are_all_retransmitted() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
@@ -122,7 +122,7 @@ fn multiple_unacked_segments_are_all_retransmitted() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN + HELLO_LEN_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("Hi")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
@@ -160,7 +160,7 @@ fn gives_up_after_max_retransmits() -> TraceableResult {
 
     let mut connections = TcpConnections::test_new(Duration::ZERO, MAX_RETRIES);
 
-    TcpSegment { seq_num: CLIENT_ISN, flags: TcpFlags::Syn, ..CLIENT_PKT }
+    TcpSegment { seq_num: CLIENT_ISN, flags: TcpFlags::Syn, ..CLIENT_SEG }
         .create_test_reply(&mut connections)?;
 
     for _ in 0..MAX_RETRIES {
@@ -187,7 +187,7 @@ fn retransmissions_back_off_exponentially() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 

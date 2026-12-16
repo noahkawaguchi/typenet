@@ -13,7 +13,7 @@ fn stray_syn_out_of_window_gets_challenge_ack() -> TraceableResult {
     // seq=CLIENT_ISN-20 < rcv_nxt=CLIENT_ISN+1, outside the receive window, caught at "First, check
     // sequence number"
     let reply =
-        TcpSegment { seq_num: CLIENT_ISN - SeqOffset::new(20), flags: TcpFlags::Syn, ..CLIENT_PKT }
+        TcpSegment { seq_num: CLIENT_ISN - SeqOffset::new(20), flags: TcpFlags::Syn, ..CLIENT_SEG }
             .create_test_reply(&mut connections)?;
 
     assert_eq!(
@@ -47,7 +47,7 @@ fn stray_syn_in_window_gets_challenge_ack() -> TraceableResult {
 
     // seq=CLIENT_ISN+1 == rcv_nxt, inside the receive window, reaches "Fourth, check the SYN bit"
     let reply =
-        TcpSegment { seq_num: CLIENT_ISN + SYN_BYTE_IN, flags: TcpFlags::Syn, ..CLIENT_PKT }
+        TcpSegment { seq_num: CLIENT_ISN + SYN_BYTE_IN, flags: TcpFlags::Syn, ..CLIENT_SEG }
             .create_test_reply(&mut connections)?;
 
     assert_eq!(
@@ -82,7 +82,7 @@ fn stray_syn_in_fin_wait_1_gets_challenge_ack() -> TraceableResult {
 
     // seq=CLIENT_ISN+1 == rcv_nxt, inside the receive window, reaches "Fourth, check the SYN bit"
     let reply =
-        TcpSegment { seq_num: CLIENT_ISN + SYN_BYTE_IN, flags: TcpFlags::Syn, ..CLIENT_PKT }
+        TcpSegment { seq_num: CLIENT_ISN + SYN_BYTE_IN, flags: TcpFlags::Syn, ..CLIENT_SEG }
             .create_test_reply(&mut connections)?;
 
     assert_eq!(
@@ -120,7 +120,7 @@ fn stray_syn_ack_gets_challenge_ack() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         flags: TcpFlags::SynAck,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 

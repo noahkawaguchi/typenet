@@ -24,7 +24,7 @@ fn small_window_truncates_echoed_payload_and_buffers_the_rest() -> TraceableResu
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         window: WINDOW,
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
@@ -72,7 +72,7 @@ fn unacked_bytes_count_toward_room_left_in_send_window() -> TraceableResult {
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         window: WINDOW,
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
@@ -96,7 +96,7 @@ fn unacked_bytes_count_toward_room_left_in_send_window() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN + HELLO_LEN_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         window: WINDOW,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     assert_eq!(
@@ -141,7 +141,7 @@ fn window_opening_via_ack_drains_buffered_remainder() -> TraceableResult {
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         window: INITIAL_WINDOW,
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
@@ -156,7 +156,7 @@ fn window_opening_via_ack_drains_buffered_remainder() -> TraceableResult {
         seq_num: CLIENT_ISN + SYN_BYTE_IN + HELLO_LEN_IN,
         ack_num: SERVER_ISN + SYN_BYTE_OUT + HEL_LEN,
         window: LARGER_WINDOW,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     let reply = window_update.create_test_reply(&mut connections)?;
@@ -201,7 +201,7 @@ fn zero_window_buffers_entire_payload_and_gets_bare_ack() -> TraceableResult {
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         window: ZERO_WINDOW,
         payload: TcpPayload::from_test_str("Hello")?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
@@ -258,7 +258,7 @@ fn buffered_payload_larger_than_one_segment_is_capped_when_window_opens() -> Tra
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         window: ZERO_WINDOW,
         payload: TcpPayload::from_test_str(&big_payload)?,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     }
     .create_test_reply(&mut connections)?;
 
@@ -273,7 +273,7 @@ fn buffered_payload_larger_than_one_segment_is_capped_when_window_opens() -> Tra
         seq_num: CLIENT_ISN + SYN_BYTE_IN + big_payload_len,
         ack_num: SERVER_ISN + SYN_BYTE_OUT,
         window: WIDE_OPEN_WINDOW,
-        ..CLIENT_PKT
+        ..CLIENT_SEG
     };
 
     assert_eq!(

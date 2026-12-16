@@ -34,13 +34,12 @@ impl PendingSegment {
     /// Creates a new unacked segment eligible for retransmission, covering the sequence numbers
     /// consumed by the segment.
     pub(super) fn new(send_info: SendInfo, sent_at: Instant) -> Self {
-        let end_seq = send_info
-            .seq_num
+        let end_seq = send_info.seq_num
             // Any SYN/FIN consumes a single phantom byte
-            + SeqOffset::new(u32::from(matches!(
-                send_info.flags,
-                TcpFlags::Syn | TcpFlags::SynAck | TcpFlags::FinAck
-            )))
+            + SeqOffset::new(match send_info.flags {
+                TcpFlags::Syn | TcpFlags::SynAck | TcpFlags::FinAck => 1,
+                TcpFlags::Ack | TcpFlags::Rst | TcpFlags::RstAck => 0,
+            })
             // A payload consumes the number of bytes in the payload
             + send_info.payload.len_or_default();
 

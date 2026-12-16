@@ -38,7 +38,7 @@ impl Report {
     ) -> TraceableResult<Self> {
         let mismatched = outcomes
             .iter()
-            .filter(|outcome| matches!(outcome, Ok(o) if !o.verified))
+            .filter(|outcome| outcome.as_ref().is_ok_and(|o| !o.verified))
             .count();
 
         let errored = outcomes.iter().filter(|outcome| outcome.is_err()).count();
