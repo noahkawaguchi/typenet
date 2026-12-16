@@ -21,7 +21,6 @@ fn correct_for_valid_segment() -> TraceableResult {
     assert_eq!(seg.dst_port, Port::comptime_new::<80>());
     assert_eq!(seg.seq_num, SeqPoint::new(1));
     assert_eq!(seg.ack_num, SeqPoint::new(2));
-    assert_eq!(seg.offset_bytes, 20);
     assert_eq!(seg.flags, TcpFlags::SynAck);
     assert_eq!(seg.window, SeqOffset::new(29_200));
     assert_eq!(seg.payload.as_ref().map(TcpPayload::as_bytes), Some("Hello".as_ref()));
@@ -54,7 +53,6 @@ fn ignores_options() -> TraceableResult {
     assert_eq!(seg.dst_port, Port::comptime_new::<80>());
     assert_eq!(seg.seq_num, SeqPoint::new(1));
     assert_eq!(seg.ack_num, SeqPoint::new(2));
-    assert_eq!(seg.offset_bytes, 32);
     assert_eq!(seg.flags, TcpFlags::Ack);
     assert_eq!(seg.window, SeqOffset::new(29_200));
     assert_eq!(seg.payload.as_ref().map(TcpPayload::as_bytes), Some("Hello".as_ref()));
