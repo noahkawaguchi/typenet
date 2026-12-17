@@ -334,6 +334,10 @@ mod tests {
             },
         },
         pretty_assertions::assert_matches,
-        std::{collections::HashSet, thread, time::Duration},
+        std::{
+            collections::HashSet,
+            thread,
+            time::{Duration, Instant},
+        },
     };
 }

@@ -167,7 +167,7 @@ impl<A: Application> Engine<A> {
     /// `None` to block indefinitely.
     #[must_use]
     pub fn poll_timeout(&self, now: Instant) -> Option<Duration> {
-        [self.shutdown_deadline, self.tcp_connections.next_retransmit_deadline()]
+        [self.shutdown_deadline, self.tcp_connections.next_retransmit_deadline(now)]
             .into_iter()
             .flatten()
             .min()

@@ -173,12 +173,13 @@ impl TcpConnections {
     }
 
     /// Returns the earliest `Instant` at which a pending segment for any connection becomes due for
-    /// retransmission, or `None` if no connection has any pending segments.
-    pub(crate) fn next_retransmit_deadline(&self) -> Option<Instant> {
+    /// retransmission, or `None` if no connection has any pending segments. A segment whose
+    /// deadline overflowed (very unlikely) counts as due at `now`.
+    pub(crate) fn next_retransmit_deadline(&self, now: Instant) -> Option<Instant> {
         self.table
             .values()
             .flat_map(|conn| &conn.data.pending)
-            .map(|seg| seg.time_due(&self.rto_config))
+            .map(|seg| seg.time_due(&self.rto_config).unwrap_or(now))
             .min()
     }
 
@@ -195,7 +196,7 @@ impl TcpConnections {
                 conn.data
                     .pending
                     .iter()
-                    .any(|seg| seg.time_due(&self.rto_config) <= now)
+                    .any(|seg| seg.is_due(now, &self.rto_config))
                     .then_some(key)
             })
             .collect::<Vec<_>>();
@@ -206,14 +207,14 @@ impl TcpConnections {
             let Some(conn) = self.table.get_mut(&key) else { continue };
 
             if conn.data.pending.iter().any(|seg| {
-                seg.time_due(&self.rto_config) <= now && seg.exhausted_retries(self.max_retries)
+                seg.is_due(now, &self.rto_config) && seg.exhausted_retries(self.max_retries)
             }) {
                 self.table.remove(&key);
                 continue;
             }
 
             retransmissions.extend(conn.data.pending.iter_mut().filter_map(|seg| {
-                (seg.time_due(&self.rto_config) <= now)
+                seg.is_due(now, &self.rto_config)
                     .then(|| TcpSegment::from_key_and_info(key, seg.retransmit_info(now)))
             }));
         }
