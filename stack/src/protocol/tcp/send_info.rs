@@ -75,16 +75,18 @@ impl SendInfo {
 
     /// Creates a `Self` for replying to `seg`, belonging to the connection identified by `key`,
     /// according to `app`, or returns `Ok(None)` for no reply, updating `connections` accordingly.
-    /// If handling a known connection fails, the connection is dropped rather than kept in a
-    /// possibly inconsistent state, so the peer's next segment is answered with RST.
+    /// Any reply that consumes sequence numbers is recorded as pending, sent at `now`. If handling
+    /// a known connection fails, the connection is dropped rather than kept in a possibly
+    /// inconsistent state, so the peer's next segment is answered with RST.
     pub(super) fn decide_reply(
+        now: Instant,
         app: &mut impl Application,
         seg: &TcpSegment<In>,
         key: ConnKey,
         connections: &mut TcpConnections,
     ) -> TraceableResult<Option<Self>> {
         if let Some(ConnState { tcp_state, mut data }) = connections.remove(&key) {
-            Self::handle_known_conn(app, seg, &mut data, tcp_state).map(
+            Self::handle_known_conn(now, app, seg, &mut data, tcp_state).map(
                 |(maybe_send_info, maybe_next_state)| {
                     if let Some(next_state) = maybe_next_state {
                         connections.insert(key, ConnState { tcp_state: next_state, data });
@@ -93,11 +95,12 @@ impl SendInfo {
                 },
             )
         } else {
-            Self::handle_unknown_conn(seg, connections, key)
+            Self::handle_unknown_conn(now, seg, connections, key)
         }
     }
 
     fn handle_unknown_conn(
+        now: Instant,
         seg: &TcpSegment<In>,
         connections: &mut TcpConnections,
         key: ConnKey,
@@ -124,7 +127,7 @@ impl SendInfo {
                             rcv_nxt: send_info.ack_num,
                             // Our SYN-ACK is unacknowledged (this is our ISN)
                             snd_una: send_info.seq_num,
-                            pending: vec![PendingSegment::new(send_info.clone(), Instant::now())],
+                            pending: vec![PendingSegment::new(send_info.clone(), now)],
                         },
                     },
                 );
@@ -158,6 +161,7 @@ impl SendInfo {
     /// Handles the reply decision and state updates for a known connection, returning a reply if
     /// necessary and the next TCP state, or `None` if the connection should be removed.
     fn handle_known_conn(
+        now: Instant,
         app: &mut impl Application,
         seg: &TcpSegment<In>,
         conn: &mut ConnData,
@@ -165,14 +169,14 @@ impl SendInfo {
     ) -> TraceableResult<(Option<Self>, Option<TcpState>)> {
         Ok(match tcp_state {
             TcpState::SynReceived(syn_received) => {
-                Self::handle_syn_rcv(app, seg, conn, syn_received)?
+                Self::handle_syn_rcv(now, app, seg, conn, syn_received)?
             }
             TcpState::Established(established) => {
-                Self::handle_established(app, seg, conn, established)?
+                Self::handle_established(now, app, seg, conn, established)?
             }
             TcpState::FinWait1(fin_wait_1) => Self::handle_fin_wait_1(seg, conn, fin_wait_1),
             TcpState::FinWait2(fin_wait_2) => Self::handle_fin_wait_2(seg, conn, fin_wait_2),
-            TcpState::CloseWait(close_wait) => Self::handle_close_wait(seg, conn, close_wait)?,
+            TcpState::CloseWait(close_wait) => Self::handle_close_wait(now, seg, conn, close_wait)?,
             TcpState::Closing(closing) => Self::handle_closing(seg, conn, closing),
             TcpState::LastAck(last_ack) => Self::handle_last_ack(seg, conn, last_ack),
         })
@@ -229,6 +233,7 @@ impl SendInfo {
     /// Handles the reply decision and state updates for a SYN-RECEIVED connection, returning a
     /// reply if necessary and the next TCP state, or `None` if the connection should be removed.
     fn handle_syn_rcv(
+        now: Instant,
         app: &mut impl Application,
         seg: &TcpSegment<In>,
         conn: &mut ConnData,
@@ -250,7 +255,7 @@ impl SendInfo {
                 };
 
                 conn.pending
-                    .push(PendingSegment::new(send_info.clone(), Instant::now()));
+                    .push(PendingSegment::new(send_info.clone(), now));
 
                 (Some(send_info), Some(TcpState::SynReceived(syn_received)))
             }
@@ -271,7 +276,7 @@ impl SendInfo {
                 if established.has_unsent_data() {
                     (
                         Some(match established.drain_transmittable(conn)? {
-                            Some(to_send) => Self::data_payload(conn, to_send),
+                            Some(to_send) => Self::data_payload(now, conn, to_send),
                             None => Self::pure_ack(conn),
                         }),
                         Some(TcpState::Established(established)),
@@ -290,6 +295,7 @@ impl SendInfo {
             (TcpFlags::FinAck, maybe_payload, SeqCheck::InOrder, true) => {
                 let established = Self::complete_handshake(seg, conn, syn_received);
                 let (send_info, next_state) = Self::close_on_in_order_fin(
+                    now,
                     app,
                     seg,
                     conn,
@@ -337,6 +343,7 @@ impl SendInfo {
     /// Handles the reply decision and state updates for an ESTABLISHED connection, returning a
     /// reply if necessary and the next TCP state, or `None` if the connection should be removed.
     fn handle_established(
+        now: Instant,
         app: &mut impl Application,
         seg: &TcpSegment<In>,
         conn: &mut ConnData,
@@ -359,7 +366,7 @@ impl SendInfo {
                 (
                     new_established
                         .drain_transmittable(conn)?
-                        .map(|to_send| Self::data_payload(conn, to_send)),
+                        .map(|to_send| Self::data_payload(now, conn, to_send)),
                     Some(TcpState::Established(new_established)),
                 )
             }
@@ -388,12 +395,12 @@ impl SendInfo {
                 if new_established.reassembly().fin_reached(conn.rcv_nxt) {
                     conn.rcv_nxt += FIN_BYTE_IN;
                     let (send_info, next_state) =
-                        Self::close_wait_or_last_ack(conn, new_established.rcv_fin())?;
+                        Self::close_wait_or_last_ack(now, conn, new_established.rcv_fin())?;
                     (Some(send_info), Some(next_state))
                 } else {
                     (
                         Some(match new_established.drain_transmittable(conn)? {
-                            Some(to_send) => Self::data_payload(conn, to_send),
+                            Some(to_send) => Self::data_payload(now, conn, to_send),
                             None => Self::pure_ack(conn),
                         }),
                         Some(TcpState::Established(new_established)),
@@ -418,6 +425,7 @@ impl SendInfo {
             // this same reply.
             (TcpFlags::FinAck, maybe_payload, SeqCheck::InOrder) => {
                 let (send_info, next_state) = Self::close_on_in_order_fin(
+                    now,
                     app,
                     seg,
                     conn,
@@ -449,7 +457,7 @@ impl SendInfo {
 
     /// Creates a `Self` for the payload `to_send`, advancing SND.NXT and recording the outgoing
     /// segment as pending.
-    fn data_payload(conn: &mut ConnData, to_send: TcpPayload) -> Self {
+    fn data_payload(now: Instant, conn: &mut ConnData, to_send: TcpPayload) -> Self {
         let send_len = to_send.len().into();
 
         let send_info = Self {
@@ -461,7 +469,7 @@ impl SendInfo {
 
         conn.snd_nxt += send_len;
         conn.pending
-            .push(PendingSegment::new(send_info.clone(), Instant::now()));
+            .push(PendingSegment::new(send_info.clone(), now));
 
         send_info
     }
@@ -471,6 +479,7 @@ impl SendInfo {
     /// depending on whether all buffered data can be sent. Returns the reply and the next TCP
     /// state.
     fn close_on_in_order_fin(
+        now: Instant,
         app: &mut impl Application,
         seg: &TcpSegment<In>,
         conn: &mut ConnData,
@@ -485,7 +494,7 @@ impl SendInfo {
         conn.rcv_nxt += FIN_BYTE_IN;
 
         let new_established = old_established.incoming_ack_update(conn, seg);
-        Self::close_wait_or_last_ack(conn, new_established.rcv_fin())
+        Self::close_wait_or_last_ack(now, conn, new_established.rcv_fin())
     }
 
     /// Drains as much of the send buffer as the peer's window currently allows. If that empties
@@ -494,6 +503,7 @@ impl SendInfo {
     /// remains in CLOSE-WAIT, to be drained further once the peer sends more ACKs. Returns the
     /// reply and the next TCP state.
     fn close_wait_or_last_ack(
+        now: Instant,
         conn: &mut ConnData,
         mut close_wait: SyncedState<CloseWait>,
     ) -> TraceableResult<(Self, TcpState)> {
@@ -501,7 +511,7 @@ impl SendInfo {
 
         Ok(if close_wait.has_unsent_data() {
             let send_info = match to_send {
-                Some(payload) => Self::data_payload(conn, payload),
+                Some(payload) => Self::data_payload(now, conn, payload),
                 None => Self::pure_ack(conn),
             };
 
@@ -520,7 +530,7 @@ impl SendInfo {
             conn.snd_nxt += FIN_BYTE_OUT;
 
             conn.pending
-                .push(PendingSegment::new(send_info.clone(), Instant::now()));
+                .push(PendingSegment::new(send_info.clone(), now));
 
             (send_info, TcpState::LastAck(close_wait.send_fin()))
         })
@@ -677,6 +687,7 @@ impl SendInfo {
     /// Handles the reply decision and state updates for a CLOSE-WAIT connection, returning a reply
     /// if necessary and the next TCP state, or `None` if the connection should be removed.
     fn handle_close_wait(
+        now: Instant,
         seg: &TcpSegment<In>,
         conn: &mut ConnData,
         close_wait: SyncedState<CloseWait>,
@@ -692,7 +703,8 @@ impl SendInfo {
             // duplicate ACK.
             (TcpFlags::Ack | TcpFlags::FinAck, SeqCheck::InOrder | SeqCheck::OutOfOrder) => {
                 let new_close_wait = close_wait.incoming_ack_update(conn, seg);
-                let (send_info, next_state) = Self::close_wait_or_last_ack(conn, new_close_wait)?;
+                let (send_info, next_state) =
+                    Self::close_wait_or_last_ack(now, conn, new_close_wait)?;
                 (Some(send_info), Some(next_state))
             }
 

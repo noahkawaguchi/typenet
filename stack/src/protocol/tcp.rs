@@ -35,7 +35,7 @@ use {
             },
         },
     },
-    std::fmt,
+    std::{fmt, time::Instant},
     typenet_utils::{
         error::{TraceableResult, ensure},
         try_ops::{TryAdd as _, TryGet as _, TryGetMut as _},
@@ -103,10 +103,11 @@ impl TcpSegment<In> {
         Self::inner_parse(data, ip_pair)
     }
 
-    /// Creates a TCP header and payload for replying to `self`, or returns `Ok(None)` for no reply,
-    /// updating connection state accordingly.
+    /// Creates a TCP header and payload for replying to `self` at time `now`, or returns `Ok(None)`
+    /// for no reply, updating connection state accordingly.
     pub(crate) fn create_reply(
         &self,
+        now: Instant,
         app: &mut impl Application,
         connections: &mut TcpConnections,
     ) -> TraceableResult<Option<TcpSegment<Out>>> {
@@ -117,20 +118,31 @@ impl TcpSegment<In> {
             server_port: self.dst_port,
         };
 
-        SendInfo::decide_reply(app, self, key, connections).map(|maybe_send_info| {
+        SendInfo::decide_reply(now, app, self, key, connections).map(|maybe_send_info| {
             maybe_send_info.map(|send_info| TcpSegment::from_key_and_info(key, send_info))
         })
     }
 
-    /// Calls `create_reply` with `TestApp` and `connections`.
+    /// Calls `create_reply` with `TestApp`, the current time, and `connections` for tests that
+    /// don't care about retransmission timing.
     #[cfg(test)]
     fn create_test_reply(
         &self,
         connections: &mut TcpConnections,
     ) -> TraceableResult<Option<TcpSegment<Out>>> {
+        self.create_test_reply_at(Instant::now(), connections)
+    }
+
+    /// Calls `create_reply` with `TestApp`, `now`, and `connections`.
+    #[cfg(test)]
+    fn create_test_reply_at(
+        &self,
+        now: Instant,
+        connections: &mut TcpConnections,
+    ) -> TraceableResult<Option<TcpSegment<Out>>> {
         use crate::application::TestApp;
 
-        self.create_reply(&mut TestApp, connections)
+        self.create_reply(now, &mut TestApp, connections)
     }
 }
 
@@ -334,10 +346,6 @@ mod tests {
             },
         },
         pretty_assertions::assert_matches,
-        std::{
-            collections::HashSet,
-            thread,
-            time::{Duration, Instant},
-        },
+        std::{collections::HashSet, time::Duration},
     };
 }

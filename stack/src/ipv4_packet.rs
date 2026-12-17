@@ -12,7 +12,7 @@ use {
             udp::UdpDatagram,
         },
     },
-    std::fmt,
+    std::{fmt, time::Instant},
     typenet_utils::error::{TraceableError, TraceableResult},
 };
 
@@ -44,9 +44,10 @@ impl<'a> Ipv4Packet<'a, In> {
         Ok(Self { ipv4_hdr, router })
     }
 
-    /// Creates a packet for replying to `self`, or returns `Ok(None)` for no reply.
+    /// Creates a packet for replying to `self` at time `now`, or returns `Ok(None)` for no reply.
     pub(crate) fn create_reply(
         &self,
+        now: Instant,
         app: &mut impl Application,
         tcp_connections: &mut TcpConnections,
     ) -> TraceableResult<Option<Ipv4Packet<'a, Out>>> {
@@ -55,9 +56,9 @@ impl<'a> Ipv4Packet<'a, In> {
             // optional nor fallible
             ProtocolRouter::Icmp(msg) => Some(ProtocolRouter::Icmp(msg.create_reply())),
 
-            // TCP replies are both optional and fallible
+            // TCP replies are both optional and fallible, and are the only ones that use the clock
             ProtocolRouter::Tcp(seg) => seg
-                .create_reply(app, tcp_connections)?
+                .create_reply(now, app, tcp_connections)?
                 .map(ProtocolRouter::Tcp),
 
             // UDP replies are optional because the sender may not expect one

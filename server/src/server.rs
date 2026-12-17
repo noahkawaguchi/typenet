@@ -159,7 +159,10 @@ where
                         Ok(n) => n,
                     };
 
-                    match self.engine.handle_packet(read_buf.try_get(..bytes_read)?) {
+                    match self
+                        .engine
+                        .handle_packet(Instant::now(), read_buf.try_get(..bytes_read)?)
+                    {
                         Err(e) => self.logger.pkt_err(e)?,
 
                         Ok(pkt_outcome) => {

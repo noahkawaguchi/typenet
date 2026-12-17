@@ -181,7 +181,10 @@ fn gives_up_after_max_retransmits() -> TraceableResult {
 
 #[test]
 fn retransmissions_back_off_exponentially() -> TraceableResult {
-    let mut connections = TcpConnections::test_new(Duration::from_millis(10), 3).after_handshake();
+    const fn ms(millis: u64) -> Duration { Duration::from_millis(millis) }
+
+    let mut connections = TcpConnections::test_new(ms(10), 3).after_handshake();
+    let t0 = Instant::now();
 
     TcpSegment {
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
@@ -189,26 +192,28 @@ fn retransmissions_back_off_exponentially() -> TraceableResult {
         payload: TcpPayload::from_test_str("Hello")?,
         ..CLIENT_SEG
     }
-    .create_test_reply(&mut connections)?;
+    .create_test_reply_at(t0, &mut connections)?;
 
-    assert!(connections.make_retransmissions_now().is_empty(), "before first timeout");
+    assert_eq!(connections.make_retransmissions(t0), [], "before first timeout");
 
-    thread::sleep(Duration::from_millis(10));
-    assert_eq!(connections.make_retransmissions_now().len(), 1, "retransmit 1 after 10ms timeout");
+    let t1 = t0 + ms(10);
+    assert_eq!(connections.make_retransmissions(t1).len(), 1, "retransmit 1 after 10ms timeout");
+    assert_eq!(connections.make_retransmissions(t1 + ms(10)), [], "10ms into 20ms timeout");
 
-    thread::sleep(Duration::from_millis(10));
-    assert!(connections.make_retransmissions_now().is_empty(), "10ms into 20ms timeout");
+    let t2 = t1 + ms(20);
+    assert_eq!(connections.make_retransmissions(t2).len(), 1, "retransmit 2 after 20ms timeout");
+    assert_eq!(connections.make_retransmissions(t2 + ms(20)), [], "20ms into 40ms timeout");
 
-    thread::sleep(Duration::from_millis(10));
-    assert_eq!(connections.make_retransmissions_now().len(), 1, "retransmit 2 after 20ms timeout");
+    let t3 = t2 + ms(40);
+    assert_eq!(connections.make_retransmissions(t3).len(), 1, "retransmit 3 after 40ms timeout");
+    assert_eq!(connections.make_retransmissions(t3 + ms(40)), [], "40ms into 80ms timeout");
 
-    thread::sleep(Duration::from_millis(20));
-    assert!(connections.make_retransmissions_now().is_empty(), "20ms into 40ms timeout");
-
-    thread::sleep(Duration::from_millis(20));
-    assert_eq!(connections.make_retransmissions_now().len(), 1, "retransmit 3 after 40ms timeout");
-
-    assert!(connections.make_retransmissions_now().is_empty(), "give up after 3 retransmissions");
+    assert_eq!(
+        connections.make_retransmissions(t3 + ms(80)),
+        [],
+        "give up instead of a 4th retransmission"
+    );
+    assert_matches!(connections.try_get(), Err(_), "connection should be removed after giving up");
 
     Ok(())
 }

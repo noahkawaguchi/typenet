@@ -114,16 +114,21 @@ impl<A: Application> Engine<A> {
     pub fn connection_count(&self) -> usize { self.tcp_connections.len() }
 
     /// Parses `data` as an IPv4 header and protocol-specific header and payload, returning the
-    /// incoming packet parsed into structs ready to be logged, and a reply if one is required.
+    /// incoming packet parsed into structs ready to be logged, and a reply if one is required. Any
+    /// reply that needs retransmission tracking is recorded as sent at `now`.
     ///
     /// # Errors
     ///
     /// Returns `Err` if the packet cannot be parsed or the reply cannot be created.
-    pub fn handle_packet<'a>(&mut self, data: &'a [u8]) -> TraceableResult<PacketOutcome<'a>> {
+    pub fn handle_packet<'a>(
+        &mut self,
+        now: Instant,
+        data: &'a [u8],
+    ) -> TraceableResult<PacketOutcome<'a>> {
         let incoming = Ipv4Packet::parse(data).map_err(|e| format!("skipping packet: {e}"))?;
 
         let reply = incoming
-            .create_reply(&mut self.app, &mut self.tcp_connections)
+            .create_reply(now, &mut self.app, &mut self.tcp_connections)
             .map_err(|e| format!("error creating reply: {e}"))?;
 
         Ok(PacketOutcome { incoming, reply })
@@ -222,7 +227,7 @@ mod tests {
         #[test]
         fn ipv4_parse_error_is_skipped() {
             assert_matches!(
-                test_engine(TcpConnections::default()).handle_packet(&[0u8; 5]),
+                test_engine(TcpConnections::default()).handle_packet(Instant::now(), &[0u8; 5]),
                 Err(e) if e.to_string().contains("skipping packet")
                     && e.to_string().contains("IPv4")
             );
@@ -242,7 +247,7 @@ mod tests {
 
             assert_matches!(
                 test_engine(TcpConnections::default())
-                    .handle_packet(buf.try_get(..ipv4_hdr.total_len.into())?),
+                    .handle_packet(Instant::now(), buf.try_get(..ipv4_hdr.total_len.into())?),
                 Err(e) if e.to_string().contains("skipping packet") && e.to_string().contains("TCP")
             );
 
@@ -254,7 +259,7 @@ mod tests {
             let bytes = TcpSegment::CLIENT_SYN.encode_test_pkt()?;
 
             assert_matches!(
-                test_engine(TcpConnections::default()).handle_packet(&bytes),
+                test_engine(TcpConnections::default()).handle_packet(Instant::now(), &bytes),
                 Ok(PacketOutcome { reply: Some(_), incoming: _ })
             );
 
@@ -266,7 +271,8 @@ mod tests {
             let bytes = TcpSegment::CLIENT_ACK_COMPLETING_HANDSHAKE.encode_test_pkt()?;
 
             assert_matches!(
-                test_engine(TcpConnections::default().with_syn_rcv()).handle_packet(&bytes),
+                test_engine(TcpConnections::default().with_syn_rcv())
+                    .handle_packet(Instant::now(), &bytes),
                 Ok(PacketOutcome { reply: None, incoming: _ })
             );
 
@@ -278,7 +284,7 @@ mod tests {
             let bytes = encode_test_pkt(&IcmpEchoMsg::CLIENT_ECHO_REQUEST)?;
 
             assert_matches!(
-                test_engine(TcpConnections::default()).handle_packet(&bytes),
+                test_engine(TcpConnections::default()).handle_packet(Instant::now(), &bytes),
                 Ok(PacketOutcome { reply: Some(_), incoming: _ })
             );
 
@@ -290,7 +296,7 @@ mod tests {
             let bytes = encode_test_pkt(&UdpDatagram::CLIENT_DGRAM)?;
 
             assert_matches!(
-                test_engine(TcpConnections::default()).handle_packet(&bytes),
+                test_engine(TcpConnections::default()).handle_packet(Instant::now(), &bytes),
                 Ok(PacketOutcome { reply: Some(_), incoming: _ })
             );
 
