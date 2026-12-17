@@ -173,21 +173,20 @@ impl TcpConnections {
     }
 
     /// Returns the earliest `Instant` at which a pending segment for any connection becomes due for
-    /// retransmission, or `None` if no connection has any pending segments.
-    pub(crate) fn next_retransmit_deadline(&self) -> Option<Instant> {
+    /// retransmission, or `None` if no connection has any pending segments. A segment whose
+    /// deadline overflowed (very unlikely) counts as due at `now`.
+    pub(crate) fn next_retransmit_deadline(&self, now: Instant) -> Option<Instant> {
         self.table
             .values()
             .flat_map(|conn| &conn.data.pending)
-            .map(|seg| seg.time_due(&self.rto_config))
+            .map(|seg| seg.time_due(&self.rto_config).unwrap_or(now))
             .min()
     }
 
-    /// Reproduces every pending unacked segment that is due for retransmission. If any connection
-    /// has a due segment that has already been retried `max_retries` times, gives up and removes
-    /// that connection entirely.
-    pub(crate) fn make_retransmissions(&mut self) -> Vec<TcpSegment<Out>> {
-        let now = Instant::now();
-
+    /// Reproduces every pending unacked segment that is due for retransmission at `now`. If any
+    /// connection has a due segment that has already been retried `max_retries` times, gives up and
+    /// removes that connection entirely.
+    pub(crate) fn make_retransmissions(&mut self, now: Instant) -> Vec<TcpSegment<Out>> {
         let due_keys = self
             .table
             .iter()
@@ -195,7 +194,7 @@ impl TcpConnections {
                 conn.data
                     .pending
                     .iter()
-                    .any(|seg| seg.time_due(&self.rto_config) <= now)
+                    .any(|seg| seg.is_due(now, &self.rto_config))
                     .then_some(key)
             })
             .collect::<Vec<_>>();
@@ -206,14 +205,14 @@ impl TcpConnections {
             let Some(conn) = self.table.get_mut(&key) else { continue };
 
             if conn.data.pending.iter().any(|seg| {
-                seg.time_due(&self.rto_config) <= now && seg.exhausted_retries(self.max_retries)
+                seg.is_due(now, &self.rto_config) && seg.exhausted_retries(self.max_retries)
             }) {
                 self.table.remove(&key);
                 continue;
             }
 
             retransmissions.extend(conn.data.pending.iter_mut().filter_map(|seg| {
-                (seg.time_due(&self.rto_config) <= now)
+                seg.is_due(now, &self.rto_config)
                     .then(|| TcpSegment::from_key_and_info(key, seg.retransmit_info(now)))
             }));
         }
@@ -234,9 +233,9 @@ impl TcpConnections {
     /// - ESTABLISHED: CLOSE, which initiates active close, transitioning to FIN-WAIT-1.
     /// - CLOSE-WAIT: nothing to do here, since our FIN already follows once the send buffer drains.
     /// - FIN-WAIT-1, FIN-WAIT-2, CLOSING, and LAST-ACK: already closing, so nothing to do.
-    pub(crate) fn close_all(&mut self) -> Vec<TcpSegment<Out>> {
-        let now = Instant::now();
-
+    ///
+    /// Any FIN sent is recorded as sent at `now` for retransmission timing.
+    pub(crate) fn close_all(&mut self, now: Instant) -> Vec<TcpSegment<Out>> {
         self.listen_ports = TcpListenPorts::Ports(HashSet::new());
 
         self.table
@@ -351,6 +350,20 @@ impl TcpConnections {
         use crate::protocol::tcp::tests::KEY;
 
         self.table.insert(KEY, conn);
+    }
+
+    /// Calls `make_retransmissions` with the current time for tests that don't care about exact
+    /// retransmission timing.
+    #[cfg(test)]
+    pub(crate) fn make_retransmissions_now(&mut self) -> Vec<TcpSegment<Out>> {
+        self.make_retransmissions(Instant::now())
+    }
+
+    /// Calls `close_all` with the current time for tests that don't care about retransmission
+    /// timing.
+    #[cfg(test)]
+    pub(crate) fn close_all_now(&mut self) -> Vec<TcpSegment<Out>> {
+        self.close_all(Instant::now())
     }
 
     /// Replaces the ports on which new connections are accepted with `listen_ports`.

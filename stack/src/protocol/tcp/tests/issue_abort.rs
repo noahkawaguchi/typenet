@@ -6,11 +6,15 @@ fn abort_call_in_fin_wait_1_sends_rst_at_snd_nxt_including_fin() {
     // retransmission queue, and delete the TCB
 
     let mut connections = TcpConnections::default().after_handshake();
-    connections.close_all(); // -> FIN-WAIT-1, snd_nxt=SERVER_ISN+2, FIN pending retransmission
+    connections.close_all_now(); // -> FIN-WAIT-1, snd_nxt=SERVER_ISN+2, FIN pending retransmission
 
     assert_eq!(connections.abort_all(), [TcpSegment::SERVER_RST_ABORTING_FIN_WAIT_1]);
     assert_matches!(connections.try_get(), Err(_), "connection should be removed after abort");
-    assert_eq!(connections.next_retransmit_deadline(), None, "pending FIN should be flushed");
+    assert_eq!(
+        connections.next_retransmit_deadline(Instant::now()),
+        None,
+        "pending FIN should be flushed"
+    );
 }
 
 #[test]

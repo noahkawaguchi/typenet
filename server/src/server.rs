@@ -99,15 +99,21 @@ where
         let mut read_buf = [0u8; ETHERNET_MTU];
 
         loop {
-            match (self.poll_readable)(
+            let poll_result = (self.poll_readable)(
                 self.device,
                 self.engine.poll_timeout(Instant::now()),
                 self.draining,
-            ) {
+            );
+
+            // Read the clock once per wakeup so that everything the engine does in response to this
+            // wakeup shares the same notion of the current time
+            let now = Instant::now();
+
+            match poll_result {
                 // If `poll()` was interrupted and returned `EINTR`, react to whatever shutdown
                 // stage has been reached, re-polling if that doesn't lead to an exit
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {
-                    if self.handle_shutdown_interrupt(Instant::now())? {
+                    if self.handle_shutdown_interrupt(now)? {
                         break Ok(());
                     }
                 }
@@ -117,19 +123,19 @@ where
                 // Some other worker thread received a shutdown signal's `EINTR` -> same reaction
                 // as if this thread had received it
                 Ok(PollOutcome::Shutdown) => {
-                    if self.handle_shutdown_interrupt(Instant::now())? {
+                    if self.handle_shutdown_interrupt(now)? {
                         break Ok(());
                     }
                 }
 
                 // Grace period ended with connections left -> abort them and forcefully exit
-                Ok(PollOutcome::Timeout) if self.engine.grace_period_elapsed(Instant::now()) => {
+                Ok(PollOutcome::Timeout) if self.engine.grace_period_elapsed(now) => {
                     break self.abort_all("grace period elapsed");
                 }
 
                 // A retransmit deadline elapsed -> retransmit all expired segments
                 Ok(PollOutcome::Timeout) => {
-                    for retransmission in self.engine.make_retransmissions() {
+                    for retransmission in self.engine.make_retransmissions(now) {
                         let pkt = retransmission?;
                         self.send_pkt(&pkt)?;
                         self.logger.non_reply_transmission(&pkt, true)?;
@@ -148,7 +154,7 @@ where
                         // shutdown stage has been reached, re-polling if that doesn't lead to an
                         // exit
                         Err(e) if e.kind() == io::ErrorKind::Interrupted => {
-                            if self.handle_shutdown_interrupt(Instant::now())? {
+                            if self.handle_shutdown_interrupt(now)? {
                                 break Ok(());
                             }
 
@@ -159,7 +165,10 @@ where
                         Ok(n) => n,
                     };
 
-                    match self.engine.handle_packet(read_buf.try_get(..bytes_read)?) {
+                    match self
+                        .engine
+                        .handle_packet(now, read_buf.try_get(..bytes_read)?)
+                    {
                         Err(e) => self.logger.pkt_err(e)?,
 
                         Ok(pkt_outcome) => {
@@ -171,9 +180,7 @@ where
                         }
                     }
 
-                    if poll_outcome == PollOutcome::Both
-                        && self.handle_shutdown_interrupt(Instant::now())?
-                    {
+                    if poll_outcome == PollOutcome::Both && self.handle_shutdown_interrupt(now)? {
                         break Ok(());
                     }
 
@@ -286,9 +293,10 @@ mod tests {
         typenet_stack::{TcpConnections, TcpSegment},
     };
 
-    /// A zero grace period, meaning the very next iteration's poll timeout is already past the
-    /// deadline (real time always advances between the two `Instant::now()` calls), allowing tests
-    /// to force the "grace period elapsed" exit deterministically without sleeping.
+    /// A zero grace period, meaning the shutdown deadline is set to the time of the wakeup that
+    /// begins draining. Since the clock never goes backward, the following wakeup is already at or
+    /// past the deadline, allowing tests to force the "grace period elapsed" exit deterministically
+    /// without sleeping.
     const IMMEDIATE_GRACE_PERIOD: Duration = Duration::ZERO;
 
     /// A grace period of one year, more than long enough that it cannot plausibly elapse between

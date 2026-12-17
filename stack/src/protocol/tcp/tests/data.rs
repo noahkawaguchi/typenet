@@ -36,7 +36,7 @@ fn reply_payload_is_what_the_application_returns_not_just_echo() -> TraceableRes
         payload: TcpPayload::from_test_str("Hello")?,
         ..CLIENT_SEG
     }
-    .create_reply(&mut ShoutingTestApp, &mut connections)?;
+    .create_reply(Instant::now(), &mut ShoutingTestApp, &mut connections)?;
 
     assert_eq!(
         reply,
@@ -561,7 +561,7 @@ fn out_of_order_reassembly_respects_app_logic() -> TraceableResult {
         payload: TcpPayload::from_test_str("lo")?,
         ..CLIENT_SEG
     }
-    .create_reply(&mut app, &mut connections)?;
+    .create_reply(Instant::now(), &mut app, &mut connections)?;
 
     let reply = TcpSegment {
         seq_num: CLIENT_ISN + SYN_BYTE_IN,
@@ -569,7 +569,7 @@ fn out_of_order_reassembly_respects_app_logic() -> TraceableResult {
         payload: TcpPayload::from_test_str("hel")?,
         ..CLIENT_SEG
     }
-    .create_reply(&mut app, &mut connections)?;
+    .create_reply(Instant::now(), &mut app, &mut connections)?;
 
     assert_eq!(
         reply,

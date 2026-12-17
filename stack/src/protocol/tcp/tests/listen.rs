@@ -120,7 +120,7 @@ fn new_connections_refused_after_close_call() -> TraceableResult {
         (TcpConnections::default(), 0, "no connections to close"),
         (TcpConnections::default().after_handshake(), 1, "established connection draining"),
     ] {
-        connections.close_all();
+        connections.close_all_now();
 
         let reply = TcpSegment { src_port: OTHER_CLIENT_PORT, ..TcpSegment::CLIENT_SYN }
             .create_test_reply(&mut connections)?;

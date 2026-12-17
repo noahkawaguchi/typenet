@@ -67,9 +67,10 @@ impl Eq for OutgoingTcpPkts {}
 /// Owns all protocol state (currently just TCP connections) and decision logic, independent of any
 /// I/O.
 ///
-/// Callers drive `Self` by feeding in incoming packets and timer/shutdown events, and are
-/// responsible for actually reading/writing bytes and tracking wall-clock deadlines against
-/// `poll_timeout`.
+/// Callers drive `Self` by feeding in incoming packets and timer/shutdown events along with the
+/// current time, and are responsible for performing raw byte I/O, reading the clock, and waiting no
+/// longer than the result of [`Self::poll_timeout`] before calling back in. `Self` never reads the
+/// clock internally, so its behavior is fully determined by its inputs.
 pub struct Engine<A: Application> {
     app: A,
     tcp_connections: TcpConnections,
@@ -114,25 +115,30 @@ impl<A: Application> Engine<A> {
     pub fn connection_count(&self) -> usize { self.tcp_connections.len() }
 
     /// Parses `data` as an IPv4 header and protocol-specific header and payload, returning the
-    /// incoming packet parsed into structs ready to be logged, and a reply if one is required.
+    /// incoming packet parsed into structs ready to be logged, and a reply if one is required. Any
+    /// reply that needs retransmission tracking is recorded as sent at `now`.
     ///
     /// # Errors
     ///
     /// Returns `Err` if the packet cannot be parsed or the reply cannot be created.
-    pub fn handle_packet<'a>(&mut self, data: &'a [u8]) -> TraceableResult<PacketOutcome<'a>> {
+    pub fn handle_packet<'a>(
+        &mut self,
+        now: Instant,
+        data: &'a [u8],
+    ) -> TraceableResult<PacketOutcome<'a>> {
         let incoming = Ipv4Packet::parse(data).map_err(|e| format!("skipping packet: {e}"))?;
 
         let reply = incoming
-            .create_reply(&mut self.app, &mut self.tcp_connections)
+            .create_reply(now, &mut self.app, &mut self.tcp_connections)
             .map_err(|e| format!("error creating reply: {e}"))?;
 
         Ok(PacketOutcome { incoming, reply })
     }
 
-    /// Returns all segments due for retransmission, updating their retry counts and deadlines or
-    /// dropping the connection entirely if retries are exhausted.
-    pub fn make_retransmissions(&mut self) -> OutgoingTcpPkts {
-        OutgoingTcpPkts::new(self.tcp_connections.make_retransmissions())
+    /// Returns all segments due for retransmission at `now`, updating their retry counts and
+    /// deadlines or dropping the connection entirely if retries are exhausted.
+    pub fn make_retransmissions(&mut self, now: Instant) -> OutgoingTcpPkts {
+        OutgoingTcpPkts::new(self.tcp_connections.make_retransmissions(now))
     }
 
     /// Immediately removes all connections, returning a RST for each connection that needs one so
@@ -151,7 +157,7 @@ impl<A: Application> Engine<A> {
         Ok(if self.shutdown_deadline.is_some() {
             ShutdownOutcome::AlreadyDraining
         } else {
-            let to_send = OutgoingTcpPkts::new(self.tcp_connections.close_all());
+            let to_send = OutgoingTcpPkts::new(self.tcp_connections.close_all(now));
 
             if self.tcp_connections.closing_in_progress() {
                 self.shutdown_deadline = Some(now.try_add(self.shutdown_grace_period)?);
@@ -167,7 +173,7 @@ impl<A: Application> Engine<A> {
     /// `None` to block indefinitely.
     #[must_use]
     pub fn poll_timeout(&self, now: Instant) -> Option<Duration> {
-        [self.shutdown_deadline, self.tcp_connections.next_retransmit_deadline()]
+        [self.shutdown_deadline, self.tcp_connections.next_retransmit_deadline(now)]
             .into_iter()
             .flatten()
             .min()
@@ -206,12 +212,14 @@ mod tests {
         typenet_utils::try_ops::TryGet as _,
     };
 
-    /// A grace period of one year, more than long enough that it cannot plausibly elapse between
-    /// two nearby `Instant::now()` calls.
+    /// An arbitrary nonzero grace period of one year that can be used by tests that don't care
+    /// about shutdown timing. Since tests pass the current time explicitly, the nonzero value only
+    /// matters so that deadline arithmetic tests can tell "deadline = now + grace" apart from
+    /// "deadline = now".
     const ONE_YEAR_GRACE_PERIOD: Duration = Duration::from_hours(24 * 365);
 
-    /// Builds an `Engine` from `tcp_connections` with a one-year grace period for tests that don't
-    /// care about shutdown timing.
+    /// Builds an `Engine` from `tcp_connections` with a one-year grace period that can be used by
+    /// tests that don't care about shutdown timing.
     fn test_engine(tcp_connections: TcpConnections) -> Engine<TestApp> {
         Engine::test_new(TestApp, tcp_connections, ONE_YEAR_GRACE_PERIOD)
     }
@@ -222,7 +230,7 @@ mod tests {
         #[test]
         fn ipv4_parse_error_is_skipped() {
             assert_matches!(
-                test_engine(TcpConnections::default()).handle_packet(&[0u8; 5]),
+                test_engine(TcpConnections::default()).handle_packet(Instant::now(), &[0u8; 5]),
                 Err(e) if e.to_string().contains("skipping packet")
                     && e.to_string().contains("IPv4")
             );
@@ -242,7 +250,7 @@ mod tests {
 
             assert_matches!(
                 test_engine(TcpConnections::default())
-                    .handle_packet(buf.try_get(..ipv4_hdr.total_len.into())?),
+                    .handle_packet(Instant::now(), buf.try_get(..ipv4_hdr.total_len.into())?),
                 Err(e) if e.to_string().contains("skipping packet") && e.to_string().contains("TCP")
             );
 
@@ -254,7 +262,7 @@ mod tests {
             let bytes = TcpSegment::CLIENT_SYN.encode_test_pkt()?;
 
             assert_matches!(
-                test_engine(TcpConnections::default()).handle_packet(&bytes),
+                test_engine(TcpConnections::default()).handle_packet(Instant::now(), &bytes),
                 Ok(PacketOutcome { reply: Some(_), incoming: _ })
             );
 
@@ -266,7 +274,8 @@ mod tests {
             let bytes = TcpSegment::CLIENT_ACK_COMPLETING_HANDSHAKE.encode_test_pkt()?;
 
             assert_matches!(
-                test_engine(TcpConnections::default().with_syn_rcv()).handle_packet(&bytes),
+                test_engine(TcpConnections::default().with_syn_rcv())
+                    .handle_packet(Instant::now(), &bytes),
                 Ok(PacketOutcome { reply: None, incoming: _ })
             );
 
@@ -278,7 +287,7 @@ mod tests {
             let bytes = encode_test_pkt(&IcmpEchoMsg::CLIENT_ECHO_REQUEST)?;
 
             assert_matches!(
-                test_engine(TcpConnections::default()).handle_packet(&bytes),
+                test_engine(TcpConnections::default()).handle_packet(Instant::now(), &bytes),
                 Ok(PacketOutcome { reply: Some(_), incoming: _ })
             );
 
@@ -290,7 +299,7 @@ mod tests {
             let bytes = encode_test_pkt(&UdpDatagram::CLIENT_DGRAM)?;
 
             assert_matches!(
-                test_engine(TcpConnections::default()).handle_packet(&bytes),
+                test_engine(TcpConnections::default()).handle_packet(Instant::now(), &bytes),
                 Ok(PacketOutcome { reply: Some(_), incoming: _ })
             );
 
@@ -349,7 +358,7 @@ mod tests {
 
             assert_eq!(
                 engine
-                    .make_retransmissions()
+                    .make_retransmissions(Instant::now())
                     .collect::<TraceableResult<Vec<_>>>()?,
                 [TcpSegment::SERVER_SYN_ACK.try_into()?]
             );
@@ -508,6 +517,45 @@ mod tests {
         }
 
         #[test]
+        fn reply_retransmit_deadline_is_timed_from_packet_handling() -> TraceableResult {
+            const INITIAL_RTO: Duration = Duration::from_millis(750);
+
+            let t0 = Instant::now();
+            let mut engine = test_engine(TcpConnections::test_new(INITIAL_RTO, 5));
+
+            // Records a pending SYN-ACK reply
+            engine.handle_packet(t0, &TcpSegment::CLIENT_SYN.encode_test_pkt()?)?;
+
+            assert_eq!(engine.poll_timeout(t0), Some(INITIAL_RTO));
+            assert_eq!(
+                engine.poll_timeout(t0 + Duration::from_millis(250)),
+                Some(Duration::from_millis(500)),
+                "the deadline should stay fixed relative to when the packet was handled"
+            );
+
+            Ok(())
+        }
+
+        #[test]
+        fn fin_retransmit_deadline_is_timed_from_shutdown_handling() -> TraceableResult {
+            const INITIAL_RTO: Duration = Duration::from_millis(750);
+
+            let t0 = Instant::now();
+            let mut engine =
+                test_engine(TcpConnections::test_new(INITIAL_RTO, 5).after_handshake());
+            engine.handle_shutdown(t0)?; // -> FIN-WAIT-1, FIN-ACK pending
+
+            assert_eq!(engine.poll_timeout(t0), Some(INITIAL_RTO));
+            assert_eq!(
+                engine.poll_timeout(t0 + Duration::from_millis(250)),
+                Some(Duration::from_millis(500)),
+                "the deadline should stay fixed relative to when shutdown was handled"
+            );
+
+            Ok(())
+        }
+
+        #[test]
         fn earlier_retransmit_deadline_taken_over_later_shutdown_deadline() -> TraceableResult {
             const INITIAL_RTO: Duration = Duration::from_millis(250);
 
@@ -619,14 +667,14 @@ mod tests {
         #[test]
         fn false_with_no_deadline_but_something_closing() {
             let mut tcp_connections = TcpConnections::default().after_handshake();
-            tcp_connections.close_all();
+            tcp_connections.close_all_now();
             assert!(!test_engine(tcp_connections).draining_complete());
         }
 
         #[test]
         fn false_with_deadline_but_still_closing() {
             let mut tcp_connections = TcpConnections::default().after_handshake();
-            tcp_connections.close_all();
+            tcp_connections.close_all_now();
 
             let mut engine = test_engine(tcp_connections);
             engine.shutdown_deadline = Some(Instant::now());

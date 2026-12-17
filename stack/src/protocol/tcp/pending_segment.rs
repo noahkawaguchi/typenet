@@ -47,8 +47,10 @@ impl PendingSegment {
     }
 
     /// Returns the time at which the segment is due for retransmission using exponential backoff,
-    /// or `Instant::now()` if `Instant` overflowed.
-    pub(super) fn time_due(&self, rto_config: &RtoConfig) -> Instant {
+    /// or `None` if the deadline overflowed `Instant` (should be extremely unlikely in normal use).
+    /// Callers should treat `None` as already due so that a pending segment cannot get stuck never
+    /// being due.
+    pub(super) fn time_due(&self, rto_config: &RtoConfig) -> Option<Instant> {
         // Make the RTO saturate at `Duration::MAX`, or "about 584,942,417,355 years" (standard
         // library docs), then clamp to the real acceptable range.
         let rto = rto_config
@@ -56,11 +58,13 @@ impl PendingSegment {
             .saturating_mul(2u32.saturating_pow(self.retries.into()))
             .clamp(rto_config.min, rto_config.max);
 
-        // Return due now on overflow so a pending segment cannot get stuck never being due (should
-        // be extremely unlikely in normal use)
-        self.last_sent_at
-            .checked_add(rto)
-            .unwrap_or_else(Instant::now)
+        self.last_sent_at.checked_add(rto)
+    }
+
+    /// Returns whether the segment is due for retransmission at `now`, counting an overflowed
+    /// deadline (very unlikely) as due.
+    pub(super) fn is_due(&self, now: Instant, rto_config: &RtoConfig) -> bool {
+        self.time_due(rto_config).is_none_or(|due| due <= now)
     }
 
     /// Returns whether the segment is fully covered by `ack_num`.
@@ -93,27 +97,37 @@ mod tests {
         std::time::Duration, typenet_utils::error::TraceableResult,
     };
 
+    /// An RTO config whose deadline always overflows `Instant`.
+    const OVERFLOWING_RTO: RtoConfig =
+        RtoConfig { initial: Duration::MAX, min: Duration::ZERO, max: Duration::MAX };
+
+    /// Creates a pending data segment sent at `sent_at`.
+    fn test_pending_seg(sent_at: Instant) -> TraceableResult<PendingSegment> {
+        TcpPayload::from_test_str("Hello").map(|payload| {
+            PendingSegment::new(
+                SendInfo {
+                    seq_num: SeqPoint::new(42),
+                    ack_num: SeqPoint::new(24),
+                    flags: TcpFlags::Ack,
+                    payload,
+                },
+                sent_at,
+            )
+        })
+    }
+
     #[test]
     fn clamps_rto() -> TraceableResult {
         let now = Instant::now();
-
-        let pending = PendingSegment::new(
-            SendInfo {
-                seq_num: SeqPoint::new(42),
-                ack_num: SeqPoint::new(24),
-                flags: TcpFlags::Ack,
-                payload: TcpPayload::from_test_str("Hello")?,
-            },
-            now,
-        );
+        let pending = test_pending_seg(now)?;
 
         assert_eq!(
             pending.time_due(&RtoConfig {
                 initial: Duration::MAX,
                 min: Duration::ZERO,
                 max: Duration::from_secs(10)
-            },),
-            now + Duration::from_secs(10)
+            }),
+            Some(now + Duration::from_secs(10))
         );
 
         assert_eq!(
@@ -122,29 +136,70 @@ mod tests {
                 min: Duration::from_secs(2),
                 max: Duration::MAX
             }),
-            now + Duration::from_secs(2)
+            Some(now + Duration::from_secs(2))
         );
 
         Ok(())
     }
 
     #[test]
-    fn reports_due_now_on_overflow() -> TraceableResult {
+    fn deadline_doubles_with_each_retransmission() -> TraceableResult {
+        let rto_config =
+            RtoConfig { initial: Duration::from_secs(1), min: Duration::ZERO, max: Duration::MAX };
+
+        let t0 = Instant::now();
+        let mut pending = test_pending_seg(t0)?;
+        assert_eq!(pending.time_due(&rto_config), Some(t0 + Duration::from_secs(1)));
+
+        let t1 = t0 + Duration::from_secs(1);
+        pending.retransmit_info(t1);
+        assert_eq!(pending.time_due(&rto_config), Some(t1 + Duration::from_secs(2)));
+
+        let t2 = t1 + Duration::from_secs(2);
+        pending.retransmit_info(t2);
+        assert_eq!(pending.time_due(&rto_config), Some(t2 + Duration::from_secs(4)));
+
+        Ok(())
+    }
+
+    #[test]
+    fn becomes_due_exactly_at_deadline() -> TraceableResult {
+        let rto_config =
+            RtoConfig { initial: Duration::from_secs(1), min: Duration::ZERO, max: Duration::MAX };
+
+        let sent_at = Instant::now();
+        let deadline = sent_at + Duration::from_secs(1);
+        let pending = test_pending_seg(sent_at)?;
+
+        assert!(!pending.is_due(sent_at, &rto_config), "not due when just sent");
         assert!(
-            PendingSegment::new(
-                SendInfo {
-                    seq_num: SeqPoint::new(42),
-                    ack_num: SeqPoint::new(24),
-                    flags: TcpFlags::Ack,
-                    payload: TcpPayload::from_test_str("Hello")?
-                },
-                Instant::now()
-            )
-            .time_due(&RtoConfig {
-                initial: Duration::MAX,
-                min: Duration::ZERO,
-                max: Duration::MAX
-            }) <= Instant::now()
+            !pending.is_due(sent_at + Duration::from_nanos(999_999_999), &rto_config),
+            "not due just before deadline"
+        );
+        assert!(pending.is_due(deadline, &rto_config), "due exactly at deadline");
+        assert!(
+            pending.is_due(deadline + Duration::from_secs(1), &rto_config),
+            "still due after deadline"
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn overflowed_deadline_is_reported_as_absent() {
+        assert_eq!(
+            test_pending_seg(Instant::now()).map(|seg| seg.time_due(&OVERFLOWING_RTO)),
+            Ok(None)
+        );
+    }
+
+    #[test]
+    fn overflowed_deadline_counts_as_due_immediately() -> TraceableResult {
+        let now = Instant::now();
+
+        assert!(
+            test_pending_seg(now)?.is_due(now, &OVERFLOWING_RTO),
+            "a segment whose deadline overflowed should never get stuck as not due"
         );
 
         Ok(())
