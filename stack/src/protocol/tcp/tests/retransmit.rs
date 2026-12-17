@@ -9,7 +9,7 @@ fn syn_ack_is_resent_while_due() -> TraceableResult {
 
     let isn = connections.try_get()?.data.snd_una;
 
-    let mut resent = connections.make_retransmissions();
+    let mut resent = connections.make_retransmissions_now();
     let reply = resent.pop().ok_or("expected one retransmitted segment")?;
 
     assert!(resent.is_empty(), "expected exactly one retransmitted segment");
@@ -41,7 +41,7 @@ fn pending_segment_is_cleared_once_acked() -> TraceableResult {
         .create_test_reply(&mut connections)?;
 
     assert!(
-        connections.make_retransmissions().is_empty(),
+        connections.make_retransmissions_now().is_empty(),
         "acked segment should not be retransmitted"
     );
 
@@ -60,7 +60,7 @@ fn data_echo_is_resent_unchanged() -> TraceableResult {
     }
     .create_test_reply(&mut connections)?;
 
-    let mut resent = connections.make_retransmissions();
+    let mut resent = connections.make_retransmissions_now();
     let reply = resent.pop().ok_or("expected one retransmitted segment")?;
 
     assert!(resent.is_empty(), "expected exactly one retransmitted segment");
@@ -80,9 +80,9 @@ fn data_echo_is_resent_unchanged() -> TraceableResult {
 #[test]
 fn fin_ack_is_resent_unchanged() -> TraceableResult {
     let mut connections = TcpConnections::test_new(Duration::ZERO, 5).after_handshake();
-    connections.close_all();
+    connections.close_all_now();
 
-    let mut resent = connections.make_retransmissions();
+    let mut resent = connections.make_retransmissions_now();
     let reply = resent.pop().ok_or("expected one retransmitted segment")?;
 
     assert!(resent.is_empty(), "expected exactly one retransmitted segment");
@@ -127,7 +127,7 @@ fn multiple_unacked_segments_are_all_retransmitted() -> TraceableResult {
     .create_test_reply(&mut connections)?;
 
     let [hello, hi] = connections
-        .make_retransmissions()
+        .make_retransmissions_now()
         .try_into()
         .map_err(|_| "expected exactly two retransmitted segments")?;
 
@@ -164,14 +164,14 @@ fn gives_up_after_max_retransmits() -> TraceableResult {
         .create_test_reply(&mut connections)?;
 
     for _ in 0..MAX_RETRIES {
-        let resent = connections.make_retransmissions();
+        let resent = connections.make_retransmissions_now();
 
         assert_eq!(resent.len(), 1, "should still be retried");
         assert_eq!(connections.try_get()?.tcp_state, TcpState::SynReceived(SynReceived));
     }
 
     // Exceeds MAX_RETRIES -> give up
-    let resent = connections.make_retransmissions();
+    let resent = connections.make_retransmissions_now();
 
     assert!(resent.is_empty(), "should give up instead of retransmitting again");
     assert_matches!(connections.try_get(), Err(_), "connection should be removed");
@@ -191,24 +191,24 @@ fn retransmissions_back_off_exponentially() -> TraceableResult {
     }
     .create_test_reply(&mut connections)?;
 
-    assert!(connections.make_retransmissions().is_empty(), "before first timeout");
+    assert!(connections.make_retransmissions_now().is_empty(), "before first timeout");
 
     thread::sleep(Duration::from_millis(10));
-    assert_eq!(connections.make_retransmissions().len(), 1, "retransmit 1 after 10ms timeout");
+    assert_eq!(connections.make_retransmissions_now().len(), 1, "retransmit 1 after 10ms timeout");
 
     thread::sleep(Duration::from_millis(10));
-    assert!(connections.make_retransmissions().is_empty(), "10ms into 20ms timeout");
+    assert!(connections.make_retransmissions_now().is_empty(), "10ms into 20ms timeout");
 
     thread::sleep(Duration::from_millis(10));
-    assert_eq!(connections.make_retransmissions().len(), 1, "retransmit 2 after 20ms timeout");
+    assert_eq!(connections.make_retransmissions_now().len(), 1, "retransmit 2 after 20ms timeout");
 
     thread::sleep(Duration::from_millis(20));
-    assert!(connections.make_retransmissions().is_empty(), "20ms into 40ms timeout");
+    assert!(connections.make_retransmissions_now().is_empty(), "20ms into 40ms timeout");
 
     thread::sleep(Duration::from_millis(20));
-    assert_eq!(connections.make_retransmissions().len(), 1, "retransmit 3 after 40ms timeout");
+    assert_eq!(connections.make_retransmissions_now().len(), 1, "retransmit 3 after 40ms timeout");
 
-    assert!(connections.make_retransmissions().is_empty(), "give up after 3 retransmissions");
+    assert!(connections.make_retransmissions_now().is_empty(), "give up after 3 retransmissions");
 
     Ok(())
 }

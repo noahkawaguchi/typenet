@@ -129,10 +129,10 @@ impl<A: Application> Engine<A> {
         Ok(PacketOutcome { incoming, reply })
     }
 
-    /// Returns all segments due for retransmission, updating their retry counts and deadlines or
-    /// dropping the connection entirely if retries are exhausted.
-    pub fn make_retransmissions(&mut self) -> OutgoingTcpPkts {
-        OutgoingTcpPkts::new(self.tcp_connections.make_retransmissions())
+    /// Returns all segments due for retransmission at `now`, updating their retry counts and
+    /// deadlines or dropping the connection entirely if retries are exhausted.
+    pub fn make_retransmissions(&mut self, now: Instant) -> OutgoingTcpPkts {
+        OutgoingTcpPkts::new(self.tcp_connections.make_retransmissions(now))
     }
 
     /// Immediately removes all connections, returning a RST for each connection that needs one so
@@ -151,7 +151,7 @@ impl<A: Application> Engine<A> {
         Ok(if self.shutdown_deadline.is_some() {
             ShutdownOutcome::AlreadyDraining
         } else {
-            let to_send = OutgoingTcpPkts::new(self.tcp_connections.close_all());
+            let to_send = OutgoingTcpPkts::new(self.tcp_connections.close_all(now));
 
             if self.tcp_connections.closing_in_progress() {
                 self.shutdown_deadline = Some(now.try_add(self.shutdown_grace_period)?);
@@ -349,7 +349,7 @@ mod tests {
 
             assert_eq!(
                 engine
-                    .make_retransmissions()
+                    .make_retransmissions(Instant::now())
                     .collect::<TraceableResult<Vec<_>>>()?,
                 [TcpSegment::SERVER_SYN_ACK.try_into()?]
             );
@@ -619,14 +619,14 @@ mod tests {
         #[test]
         fn false_with_no_deadline_but_something_closing() {
             let mut tcp_connections = TcpConnections::default().after_handshake();
-            tcp_connections.close_all();
+            tcp_connections.close_all_now();
             assert!(!test_engine(tcp_connections).draining_complete());
         }
 
         #[test]
         fn false_with_deadline_but_still_closing() {
             let mut tcp_connections = TcpConnections::default().after_handshake();
-            tcp_connections.close_all();
+            tcp_connections.close_all_now();
 
             let mut engine = test_engine(tcp_connections);
             engine.shutdown_deadline = Some(Instant::now());

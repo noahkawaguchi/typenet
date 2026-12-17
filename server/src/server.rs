@@ -129,7 +129,7 @@ where
 
                 // A retransmit deadline elapsed -> retransmit all expired segments
                 Ok(PollOutcome::Timeout) => {
-                    for retransmission in self.engine.make_retransmissions() {
+                    for retransmission in self.engine.make_retransmissions(Instant::now()) {
                         let pkt = retransmission?;
                         self.send_pkt(&pkt)?;
                         self.logger.non_reply_transmission(&pkt, true)?;
