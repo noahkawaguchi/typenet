@@ -293,9 +293,10 @@ mod tests {
         typenet_stack::{TcpConnections, TcpSegment},
     };
 
-    /// A zero grace period, meaning the very next iteration's poll timeout is already past the
-    /// deadline (real time always advances between the two `Instant::now()` calls), allowing tests
-    /// to force the "grace period elapsed" exit deterministically without sleeping.
+    /// A zero grace period, meaning the shutdown deadline is set to the time of the wakeup that
+    /// begins draining. Since the clock never goes backward, the following wakeup is already at or
+    /// past the deadline, allowing tests to force the "grace period elapsed" exit deterministically
+    /// without sleeping.
     const IMMEDIATE_GRACE_PERIOD: Duration = Duration::ZERO;
 
     /// A grace period of one year, more than long enough that it cannot plausibly elapse between

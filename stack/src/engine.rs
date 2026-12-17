@@ -67,9 +67,10 @@ impl Eq for OutgoingTcpPkts {}
 /// Owns all protocol state (currently just TCP connections) and decision logic, independent of any
 /// I/O.
 ///
-/// Callers drive `Self` by feeding in incoming packets and timer/shutdown events, and are
-/// responsible for actually reading/writing bytes and tracking wall-clock deadlines against
-/// `poll_timeout`.
+/// Callers drive `Self` by feeding in incoming packets and timer/shutdown events along with the
+/// current time, and are responsible for performing raw byte I/O, reading the clock, and waiting no
+/// longer than the result of [`Self::poll_timeout`] before calling back in. `Self` never reads the
+/// clock internally, so its behavior is fully determined by its inputs.
 pub struct Engine<A: Application> {
     app: A,
     tcp_connections: TcpConnections,
@@ -211,12 +212,14 @@ mod tests {
         typenet_utils::try_ops::TryGet as _,
     };
 
-    /// A grace period of one year, more than long enough that it cannot plausibly elapse between
-    /// two nearby `Instant::now()` calls.
+    /// An arbitrary nonzero grace period of one year that can be used by tests that don't care
+    /// about shutdown timing. Since tests pass the current time explicitly, the nonzero value only
+    /// matters so that deadline arithmetic tests can tell "deadline = now + grace" apart from
+    /// "deadline = now".
     const ONE_YEAR_GRACE_PERIOD: Duration = Duration::from_hours(24 * 365);
 
-    /// Builds an `Engine` from `tcp_connections` with a one-year grace period for tests that don't
-    /// care about shutdown timing.
+    /// Builds an `Engine` from `tcp_connections` with a one-year grace period that can be used by
+    /// tests that don't care about shutdown timing.
     fn test_engine(tcp_connections: TcpConnections) -> Engine<TestApp> {
         Engine::test_new(TestApp, tcp_connections, ONE_YEAR_GRACE_PERIOD)
     }
