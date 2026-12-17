@@ -99,15 +99,21 @@ where
         let mut read_buf = [0u8; ETHERNET_MTU];
 
         loop {
-            match (self.poll_readable)(
+            let poll_result = (self.poll_readable)(
                 self.device,
                 self.engine.poll_timeout(Instant::now()),
                 self.draining,
-            ) {
+            );
+
+            // Read the clock once per wakeup so that everything the engine does in response to this
+            // wakeup shares the same notion of the current time
+            let now = Instant::now();
+
+            match poll_result {
                 // If `poll()` was interrupted and returned `EINTR`, react to whatever shutdown
                 // stage has been reached, re-polling if that doesn't lead to an exit
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {
-                    if self.handle_shutdown_interrupt(Instant::now())? {
+                    if self.handle_shutdown_interrupt(now)? {
                         break Ok(());
                     }
                 }
@@ -117,19 +123,19 @@ where
                 // Some other worker thread received a shutdown signal's `EINTR` -> same reaction
                 // as if this thread had received it
                 Ok(PollOutcome::Shutdown) => {
-                    if self.handle_shutdown_interrupt(Instant::now())? {
+                    if self.handle_shutdown_interrupt(now)? {
                         break Ok(());
                     }
                 }
 
                 // Grace period ended with connections left -> abort them and forcefully exit
-                Ok(PollOutcome::Timeout) if self.engine.grace_period_elapsed(Instant::now()) => {
+                Ok(PollOutcome::Timeout) if self.engine.grace_period_elapsed(now) => {
                     break self.abort_all("grace period elapsed");
                 }
 
                 // A retransmit deadline elapsed -> retransmit all expired segments
                 Ok(PollOutcome::Timeout) => {
-                    for retransmission in self.engine.make_retransmissions(Instant::now()) {
+                    for retransmission in self.engine.make_retransmissions(now) {
                         let pkt = retransmission?;
                         self.send_pkt(&pkt)?;
                         self.logger.non_reply_transmission(&pkt, true)?;
@@ -148,7 +154,7 @@ where
                         // shutdown stage has been reached, re-polling if that doesn't lead to an
                         // exit
                         Err(e) if e.kind() == io::ErrorKind::Interrupted => {
-                            if self.handle_shutdown_interrupt(Instant::now())? {
+                            if self.handle_shutdown_interrupt(now)? {
                                 break Ok(());
                             }
 
@@ -161,7 +167,7 @@ where
 
                     match self
                         .engine
-                        .handle_packet(Instant::now(), read_buf.try_get(..bytes_read)?)
+                        .handle_packet(now, read_buf.try_get(..bytes_read)?)
                     {
                         Err(e) => self.logger.pkt_err(e)?,
 
@@ -174,9 +180,7 @@ where
                         }
                     }
 
-                    if poll_outcome == PollOutcome::Both
-                        && self.handle_shutdown_interrupt(Instant::now())?
-                    {
+                    if poll_outcome == PollOutcome::Both && self.handle_shutdown_interrupt(now)? {
                         break Ok(());
                     }
 
