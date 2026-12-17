@@ -517,6 +517,45 @@ mod tests {
         }
 
         #[test]
+        fn reply_retransmit_deadline_is_timed_from_packet_handling() -> TraceableResult {
+            const INITIAL_RTO: Duration = Duration::from_millis(750);
+
+            let t0 = Instant::now();
+            let mut engine = test_engine(TcpConnections::test_new(INITIAL_RTO, 5));
+
+            // Records a pending SYN-ACK reply
+            engine.handle_packet(t0, &TcpSegment::CLIENT_SYN.encode_test_pkt()?)?;
+
+            assert_eq!(engine.poll_timeout(t0), Some(INITIAL_RTO));
+            assert_eq!(
+                engine.poll_timeout(t0 + Duration::from_millis(250)),
+                Some(Duration::from_millis(500)),
+                "the deadline should stay fixed relative to when the packet was handled"
+            );
+
+            Ok(())
+        }
+
+        #[test]
+        fn fin_retransmit_deadline_is_timed_from_shutdown_handling() -> TraceableResult {
+            const INITIAL_RTO: Duration = Duration::from_millis(750);
+
+            let t0 = Instant::now();
+            let mut engine =
+                test_engine(TcpConnections::test_new(INITIAL_RTO, 5).after_handshake());
+            engine.handle_shutdown(t0)?; // -> FIN-WAIT-1, FIN-ACK pending
+
+            assert_eq!(engine.poll_timeout(t0), Some(INITIAL_RTO));
+            assert_eq!(
+                engine.poll_timeout(t0 + Duration::from_millis(250)),
+                Some(Duration::from_millis(500)),
+                "the deadline should stay fixed relative to when shutdown was handled"
+            );
+
+            Ok(())
+        }
+
+        #[test]
         fn earlier_retransmit_deadline_taken_over_later_shutdown_deadline() -> TraceableResult {
             const INITIAL_RTO: Duration = Duration::from_millis(250);
 
