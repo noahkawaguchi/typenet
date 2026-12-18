@@ -48,6 +48,7 @@ words = [
     "envrc",
     "eventfd",
     "eventfds",
+    "expirations",
     "fds",
     "gettime",
     "gha",

@@ -35,6 +35,7 @@ Typenet is a userspace IPv4/ICMP/TCP/UDP implementation and echo server that ope
 
 - Implements all logic from scratch, using no external dependencies
 - Supports TCP connections, ICMP Echo Request/Reply, and UDP datagrams over IPv4
+- Follows [the sans-I/O pattern](https://www.firezone.dev/blog/sans-io), taking incoming packets, timer expirations, shutdown signals, and the current time as deterministic inputs from the caller
 
 #### TCP Implementation
 
@@ -65,10 +66,10 @@ Although the TCP implementation is not complete, it covers a significant portion
 
 The project's code is organized as a Cargo workspace with four members.
 
-- `typenet-stack`: core protocol implementations, no I/O
-- `typenet-server`: TUN device server, minimal application logic
-- `typenet-loadgen`: standalone TCP client for load testing the server (see [Load Testing](#load-testing))
-- `typenet-utils`: general-purpose utilities outside the other crates' domains
+- [`typenet-stack`](stack): core protocol implementations in the form of a sans-I/O, event-driven state machine
+- [`typenet-server`](server): TUN device server that handles I/O, concurrency, and minimal application logic
+- [`typenet-loadgen`](loadgen): standalone TCP client for load testing the server (see [Load Testing](#load-testing))
+- [`typenet-utils`](utils): general-purpose utilities outside the other crates' domains
 
 The internal and external dependency relationships are as follows, with arrows pointing from dependent to dependency.
 
@@ -90,7 +91,11 @@ The internal and external dependency relationships are as follows, with arrows p
 
 ### Static Dispatch Architecture
 
-The project separates IPv4 handling from ICMP/TCP/UDP-specific logic using an `Ipv4Packet` struct and a `ProtocolRouter` enum with variants for each supported protocol.
+The project separates IPv4 handling from ICMP/TCP/UDP-specific logic using an `Ipv4Packet` struct and a `ProtocolRouter` enum with variants for each supported protocol. Each variant wraps a protocol-specific struct responsible for:
+
+- Parsing headers and payloads from raw bytes
+- Determining the packets to send to clients
+- Encoding appropriate reply packets into raw bytes
 
 ```
 ┌──────────────────────────────┐
@@ -106,8 +111,8 @@ The project separates IPv4 handling from ICMP/TCP/UDP-specific logic using an `I
                │
                ▼
 ╭──────────────────────────────╮   ╮
-│         Ipv4Packet           │   │
-│           struct             │   │
+│      event-driven API,       │   │
+│      Ipv4Packet struct       │   │
 ╰───────┬──────────────┬───────╯   │
         │              │           │
         ▼              │           │
@@ -128,12 +133,6 @@ The project separates IPv4 handling from ICMP/TCP/UDP-specific logic using an `I
 │ module │ │ module │ │ module │   │
 ╰────────╯ ╰────────╯ ╰────────╯   ╯
 ```
-
-Each variant wraps a protocol-specific struct responsible for:
-
-- Parsing headers and payloads from raw bytes
-- Determining the packets to send to clients
-- Encoding appropriate reply packets into raw bytes
 
 ### Encoding Domain Logic in the Type System
 
