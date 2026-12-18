@@ -134,6 +134,14 @@ The project separates IPv4 handling from ICMP/TCP/UDP-specific logic using an `I
 ╰────────╯ ╰────────╯ ╰────────╯   ╯
 ```
 
+### Hand-Rolled Everything
+
+As mentioned above, the project's only external runtime dependency is `libc`, and only in the `typenet-server` crate. (`criterion` and `pretty_assertions` are `dev-dependencies` only used for benchmarking and testing.) Moreover, `libc` is just raw FFI bindings to platform C APIs, is maintained by the Rust project, and is already a dependency of the standard library.
+
+Taking this approach means the project is Linux-only (including Docker and WSL2 as explained in [Prerequisites](#prerequisites)) and the protocol implementations progress more slowly than they could if they were the sole focus. For example, the `typenet-stack` crate could parse and encode raw bytes with a library like [etherparse](https://github.com/JulianSchmid/etherparse), or the `typenet-server` crate could manage TUN devices with a library like [tun-rs](https://github.com/tun-rs/tun-rs) and avoid `unsafe` syscall code with a library like [rustix](https://github.com/bytecodealliance/rustix), improving cross-platform support and putting more focus on implementing more of the behavior of the protocols.
+
+However, keeping things plain and unabstracted is the better trade-off given that the purpose of the project is learning and demonstration. Parsing and encoding by hand from RFCs in the `typenet-stack` crate provides a clearer and more explicit picture of the details of each protocol. Similarly, working with raw POSIX and Linux APIs from their man pages in the `typenet-server` crate as one would do in C provides a clearer and more explicit picture of the primitives provided by Linux itself instead of a specific Rust wrapper.
+
 ### Encoding Domain Logic in the Type System
 
 A driving force throughout the codebase is the use of domain types to create and uphold static guarantees that make invalid operations unrepresentable. As just one example, the sealed trait `Direction` and its zero-sized implementers `In` and `Out` turn classes of logic bugs, such as arithmetic between `RCV.NXT` and `SND.UNA` or packets with the source and destination addresses flipped, into compile errors.
