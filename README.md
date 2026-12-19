@@ -144,7 +144,24 @@ However, keeping things plain and unabstracted is the better trade-off given tha
 
 ### Encoding Domain Logic in the Type System
 
-A driving force throughout the codebase is the use of domain types to create and uphold static guarantees that make invalid operations unrepresentable. As just one example, the sealed trait `Direction` and its zero-sized implementers `In` and `Out` turn classes of logic bugs, such as arithmetic between `RCV.NXT` and `SND.UNA` or packets with the source and destination addresses flipped, into compile errors.
+A driving force throughout the codebase is the use of domain types to create and uphold static guarantees that make invalid states and operations unrepresentable.
+
+Some of these types center around the idea that many classes of bugs usually considered logic errors are fundamentally type errors. For example, incoming and outgoing TCP sequence numbers are different kinds of values, much like meters and feet, even though both are 32-bit unsigned integers on the wire. Treating them as distinct types makes the implementation reflect that fundamental property of the problem.
+
+Concretely, the [sealed traits](https://rust-lang.github.io/api-guidelines/future-proofing.html#sealed-traits-protect-against-downstream-implementations-c-sealed) `Direction` and `Endpoint` each have two zero-sized implementers that are used as [phantom type parameters](https://doc.rust-lang.org/rust-by-example/generics/phantom.html) throughout the codebase.
+
+- [`Direction`](stack/src/direction.rs), implemented by `In` and `Out`, represents the two opposing directions of packet traffic, making operations between them impossible. For example, an incoming segment's `SEG.ACK` acknowledges outgoing data and is typed accordingly, so mistakenly comparing it to `RCV.NXT` instead of `SND.UNA` does not compile. It also makes it possible to restrict production builds to parsing incoming packets and encoding outgoing ones, as the opposite operations are only useful and valid in test builds.
+- [`Endpoint`](stack/src/endpoint.rs), implemented by `Local` and `Remote`, provides similar guarantees for each end of a connection. Each `Direction` names its source and destination `Endpoint`, and reversing a direction swaps them, so bugs like building a reply packet with the source and destination addresses flipped are caught at compile time.
+
+Some other types follow more established patterns. For example, [`SeqPoint` and `SeqOffset`](stack/src/protocol/tcp/seq_space.rs) are [newtypes](https://doc.rust-lang.org/rust-by-example/generics/new_types.html) that ensure TCP sequence numbers use wrapping arithmetic and circular comparisons, and that points in sequence space are considered distinct from offsets between them. And as might be most expected from a type-focused stack, the TCP state machine uses the [typestate pattern](https://cliffle.com/blog/rust-typestate/), where [each TCP state's type](stack/src/protocol/tcp/state.rs) ensures that only the operations and transitions legal from that state compile.
+
+The main trade-off is the added plumbing of generics, conditional compilation, and having to explicitly allow every valid operation, including test-only ones. However, encoding the protocols' [essential complexity](https://www.cs.unc.edu/techreports/86-020.pdf) in the type system upfront alleviates the burden of manually remembering every rule every time it's relevant. In other words, a simpler representation would still have to solve the same problems, just at each usage site instead of once in types. Also, since the marker types are zero-sized, none of this has a runtime cost.
+
+> [!NOTE]
+> See these blog posts for deeper dives into this aspect of the project:
+>
+> - [Encoding TCP in Rust’s Type System, Part 1: A Sequence Number Is Not a `u32`](https://noahkawaguchi.com/blog/typenet-post-1/)
+> - [Encoding TCP in Rust’s Type System, Part 2: Placeholder Values Are Not Our Friends](https://noahkawaguchi.com/blog/typenet-post-2/)
 
 ## Prerequisites
 
