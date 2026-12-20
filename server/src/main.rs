@@ -1,5 +1,5 @@
 use {
-    std::{iter, thread},
+    std::{iter, num::NonZeroUsize, thread},
     typenet_server::{
         config::Config,
         logger, server,
@@ -30,8 +30,8 @@ fn main() -> TraceableResult {
     let result = thread::scope(|scope| {
         let handles = tuns
             .iter_mut()
-            .enumerate()
-            .map(|(worker_id, tun)| {
+            .zip(NonZeroUsize::MIN..)
+            .map(|(tun, worker_id)| {
                 // Create references outside the `spawn` closure because it needs to be marked
                 // `move` for `worker_id`
                 let config_ref = &config;

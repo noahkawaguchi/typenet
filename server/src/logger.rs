@@ -3,7 +3,7 @@ use {
     std::{
         fmt::{self, Write as _},
         io::{self, Write as _},
-        num::Wrapping,
+        num::{NonZeroUsize, Wrapping},
         ops::AddAssign,
         str::FromStr,
         sync::Mutex,
@@ -104,7 +104,7 @@ pub(crate) struct Logger {
     clock: LocalClock,
 
     /// Identifies which worker thread this logger belongs to.
-    worker_id: usize,
+    worker_id: NonZeroUsize,
 
     /// Accumulates output for one logical record so it can be written to stdout in a single locked
     /// write and can't be interleaved with another worker thread's output.
@@ -130,7 +130,7 @@ impl Drop for Logger {
 }
 
 impl Logger {
-    pub(crate) const fn new(level: LogLevel, clock: LocalClock, worker_id: usize) -> Self {
+    pub(crate) const fn new(level: LogLevel, clock: LocalClock, worker_id: NonZeroUsize) -> Self {
         Self { level, clock, worker_id, buf: String::new(), stats: PktStats::manual_default() }
     }
 

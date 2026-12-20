@@ -7,6 +7,7 @@ use {
     },
     std::{
         io::{self, Read, Write},
+        num::NonZeroUsize,
         os::fd::AsFd,
         time::{Duration, Instant},
     },
@@ -41,7 +42,7 @@ pub fn run<D, P, S>(
     shutdown_check: S,
     config: &Config,
     clock: LocalClock,
-    worker_id: usize,
+    worker_id: NonZeroUsize,
 ) -> TraceableResult
 where
     D: Read + Write + AsFd,
@@ -316,7 +317,7 @@ mod tests {
         Server {
             write_buf: [0u8; ETHERNET_MTU],
             engine: Engine::test_new(ServerApp::Echo, tcp_connections, shutdown_grace_period),
-            logger: Logger::new(LogLevel::Silent, LocalClock::new()?, 0),
+            logger: Logger::new(LogLevel::Silent, LocalClock::new()?, NonZeroUsize::MIN),
             device,
             poll_readable,
             shutdown_check,
