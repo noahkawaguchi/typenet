@@ -209,8 +209,10 @@ impl Logger {
     pub(crate) fn pkt_err(&mut self, msg: impl fmt::Display) -> TraceableResult {
         self.stats.errors += 1;
 
-        if self.level >= LogLevel::PktDetails {
-            self.buffer_with_prefix(msg)?;
+        match self.level {
+            LogLevel::Silent | LogLevel::ServerInfo => {}
+            LogLevel::PktQuiet => self.buf.push('✗'),
+            LogLevel::PktDetails | LogLevel::PktFull => self.buffer_with_prefix(msg)?,
         }
 
         Ok(())
@@ -252,7 +254,7 @@ impl Logger {
 
         match self.level {
             LogLevel::Silent | LogLevel::ServerInfo => {}
-            LogLevel::PktQuiet => self.buf.push('↑'),
+            LogLevel::PktQuiet => self.buf.push(if retransmission { '↻' } else { '↑' }),
             LogLevel::PktDetails | LogLevel::PktFull => {
                 self.buffer_with_prefix(format_args!(
                     "packet sent{}",
