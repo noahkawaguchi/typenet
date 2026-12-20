@@ -217,7 +217,7 @@ where
                     ShutdownOutcome::BeganDraining { to_send } => {
                         self.logger.server_info(format_args!(
                             "shutdown signal received, closing {} connection(s) (Ctrl+C again to \
-                             abort)...",
+                             abort)",
                             self.engine.connection_count()
                         ))?;
 
@@ -244,7 +244,7 @@ where
     /// caused a forced exit. The caller should exit right after this returns.
     fn abort_all(&mut self, trigger: &str) -> TraceableResult {
         self.logger.server_info(format_args!(
-            "{trigger} with {} remaining connection(s), aborting and forcefully exiting",
+            "{trigger}, aborting {} connection(s) and exiting",
             self.engine.connection_count()
         ))?;
 
