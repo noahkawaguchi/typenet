@@ -3,7 +3,7 @@ use {
     std::{
         fmt::{self, Write as _},
         io::{self, Write as _},
-        num::Wrapping,
+        num::{NonZeroUsize, Wrapping},
         ops::AddAssign,
         str::FromStr,
         sync::Mutex,
@@ -104,7 +104,7 @@ pub(crate) struct Logger {
     clock: LocalClock,
 
     /// Identifies which worker thread this logger belongs to.
-    worker_id: usize,
+    worker_id: NonZeroUsize,
 
     /// Accumulates output for one logical record so it can be written to stdout in a single locked
     /// write and can't be interleaved with another worker thread's output.
@@ -130,7 +130,7 @@ impl Drop for Logger {
 }
 
 impl Logger {
-    pub(crate) const fn new(level: LogLevel, clock: LocalClock, worker_id: usize) -> Self {
+    pub(crate) const fn new(level: LogLevel, clock: LocalClock, worker_id: NonZeroUsize) -> Self {
         Self { level, clock, worker_id, buf: String::new(), stats: PktStats::manual_default() }
     }
 
@@ -209,8 +209,10 @@ impl Logger {
     pub(crate) fn pkt_err(&mut self, msg: impl fmt::Display) -> TraceableResult {
         self.stats.errors += 1;
 
-        if self.level >= LogLevel::PktDetails {
-            self.buffer_with_prefix(msg)?;
+        match self.level {
+            LogLevel::Silent | LogLevel::ServerInfo => {}
+            LogLevel::PktQuiet => self.buf.push('✗'),
+            LogLevel::PktDetails | LogLevel::PktFull => self.buffer_with_prefix(msg)?,
         }
 
         Ok(())
@@ -252,7 +254,7 @@ impl Logger {
 
         match self.level {
             LogLevel::Silent | LogLevel::ServerInfo => {}
-            LogLevel::PktQuiet => self.buf.push('↑'),
+            LogLevel::PktQuiet => self.buf.push(if retransmission { '↻' } else { '↑' }),
             LogLevel::PktDetails | LogLevel::PktFull => {
                 self.buffer_with_prefix(format_args!(
                     "packet sent{}",
