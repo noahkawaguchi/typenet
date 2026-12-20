@@ -17,6 +17,10 @@ server-port := env('TYPENET_TARGET_PORT', '8080')
 tun-name := env('TYPENET_TUN_NAME', 'tun0')
 tun-cidr := env('TYPENET_TUN_CIDR', '10.0.0.1/24')
 
+# Intermediate functional block device that the TUN device's incoming traffic (i.e. packets sent by
+# the server) is redirected through, since netem can only impair outgoing traffic
+ifb-name := 'ifb-' + tun-name
+
 # Packets each TUN queue can buffer before the kernel drops them (the default of 500 overflows under
 # load testing when all connections send their initial burst at once)
 tun-txqueuelen := '10000'
@@ -141,35 +145,71 @@ blob-clean:
 # Add emulation of real-world networks to the TUN device (uses sudo)
 [
     arg('delay', short, long),
+    arg('jitter', short, long),
     arg('loss', short, long),
     arg('corrupt', short, long),
     arg('duplicate', short='u', long),
     arg('reorder', short, long)
 ]
-netem delay='1ms' loss='0%' corrupt='0%' duplicate='0%' reorder='0%': tun
-    sudo tc qdisc replace dev {{ tun-name }} root netem \
-        delay {{ delay }} 20ms 25% distribution paretonormal \
-        loss random {{ loss }} 25% \
-        corrupt {{ corrupt }} 25% \
-        duplicate {{ duplicate }} 25% \
-        reorder {{ reorder }} 25%
+netem delay='1ms' jitter='0ms' loss='0%' corrupt='0%' duplicate='0%' reorder='0%': tun
+    #!/usr/bin/env bash
+    set -euo pipefail
 
-# Apply jittery delay but no impairment
-netem-jitter: (netem '1ms' '0%' '0%' '0%' '0%')
+    # Every value in `netem_args` applies to each direction independently. For example, the
+    # round-trip delay is about double the given delay. Netem's correlation parameters are
+    # deliberately omitted because they blend each random draw with the previous one, which
+    # drastically reduces the effective rate of any probability far from 50%.
+
+    netem_args=(delay '{{ delay }}' '{{ jitter }}')
+
+    # tc rejects a delay distribution if the jitter is zero
+    if [[ ! '{{ jitter }}' =~ ^0+(\.0*)?[a-z]*$ ]]; then
+        netem_args+=(distribution paretonormal)
+    fi
+
+    netem_args+=(
+        loss random '{{ loss }}'
+        corrupt '{{ corrupt }}'
+        duplicate '{{ duplicate }}'
+        reorder '{{ reorder }}'
+    )
+
+    # Packets sent to the server leave the host through the TUN device's egress
+    sudo tc qdisc replace dev '{{ tun-name }}' root netem "${netem_args[@]}"
+
+    # Packets sent by the server enter the host through the TUN device's ingress, so redirect them
+    # to the egress of an IFB device where netem can act on them
+    if ! ip link show '{{ ifb-name }}' >/dev/null 2>&1; then
+        sudo ip link add '{{ ifb-name }}' type ifb
+    fi
+    sudo ip link set '{{ ifb-name }}' up
+    sudo tc qdisc replace dev '{{ ifb-name }}' root netem "${netem_args[@]}"
+    sudo tc qdisc del dev '{{ tun-name }}' ingress 2>/dev/null || true
+    sudo tc qdisc add dev '{{ tun-name }}' ingress
+    sudo tc filter add dev '{{ tun-name }}' parent ffff: \
+        matchall action mirred egress redirect dev '{{ ifb-name }}'
+
+# Apply a small, jittery delay (can still reorder closely spaced packets) but no impairment
+netem-jitter: (netem '1ms' '1ms' '0%' '0%' '0%' '0%')
 # Apply typical WAN/cross-region conditions
-netem-wan: (netem '75ms' '0.3%' '0%' '0%' '0.1%')
+netem-wan: (netem '40ms' '5ms' '0.1%' '0%' '0%' '0.1%')
 # Apply poor mobile/Wi-Fi conditions
-netem-mobile: (netem '150ms' '2%' '0.1%' '1%' '1%')
+netem-mobile: (netem '75ms' '20ms' '1%' '0.01%' '0.1%' '0.5%')
 # Apply extreme conditions to stress test correctness
-netem-abuse: (netem '100ms' '20%' '3%' '15%' '15%')
+netem-abuse: (netem '100ms' '20ms' '10%' '3%' '10%' '10%')
 
 # Show current network emulation and packet counters
 netem-show:
-    tc -stats qdisc show dev {{ tun-name }}
+    @echo 'Client -> server ({{ tun-name }} egress):'
+    -@tc -stats qdisc show dev '{{ tun-name }}' root
+    @echo 'Server -> client ({{ ifb-name }} egress):'
+    -@tc -stats qdisc show dev '{{ ifb-name }}' root
 
 # Remove emulated network conditions (uses sudo)
 netem-clear:
-    sudo tc qdisc del dev {{ tun-name }} root
+    -sudo tc qdisc del dev '{{ tun-name }}' root
+    -sudo tc qdisc del dev '{{ tun-name }}' ingress
+    -sudo ip link del '{{ ifb-name }}'
 
 ####################################################################################################
 # Observation (TShark and PCAP files)
