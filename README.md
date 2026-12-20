@@ -542,130 +542,188 @@ See `just --usage --unsorted` for the full listing of recipes and their usage.
 
 ## Demos
 
-### "hello world" Exchange and Server Shutdown
+> [!NOTE]
+> These demos use one worker thread for simplicity since there is only one client. (`w1` refers to worker 1.) See [Load Testing](#load-testing) for demonstrations of many concurrent clients spread across workers.
+
+### "hello world" Exchange and Graceful Shutdown
 
 This example includes a brief exchange of "hello" and "world" before active close from the server side and draining of TCP connections.
 
 <details>
-<summary><i>Example log (click to expand)</i></summary>
+<summary><i>Commands and log (click to expand)</i></summary>
 <br />
 
+Commands (in separate terminals):
+
+```sh
+TYPENET_WORKERS=1 just serve
+just tcp-nc
+```
+
+Server log:
+
 ```log
-[00:00:00.000] Waiting for packets on TUN device tun0 (Ctrl+C to stop)
-
-================================================================================
-
- ==== Packet received ====
-00:00:01.681
+[w1 19:16:24.838] waiting for packets on TUN device tun0 (Ctrl+C to stop)
+--------------------------------------------------------------------------------
+[w1 #1 19:16:27.271] packet received
 IPv4 | 60 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
-TCP | 53666 -> 8080 | seq=1,250,353,561 ack=0 win=64,240 | SYN
+TCP | 43288 -> 8080 | seq=136,914,467 ack=0 win=64,240 | SYN
 <no payload>
 
- ==== Packet sent ====
-00:00:01.681
+[w1 #2 19:16:27.271] packet sent
 IPv4 | 40 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
-TCP | 8080 -> 53666 | seq=2,732,711,060 ack=1,250,353,562 win=65,535 | SYN-ACK
+TCP | 8080 -> 43288 | seq=1,188,048,767 ack=136,914,468 win=65,535 | SYN-ACK
 <no payload>
-
-================================================================================
-
- ==== Packet received ====
-00:00:01.681
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+[w1 #3 19:16:27.271] packet received
 IPv4 | 40 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
-TCP | 53666 -> 8080 | seq=1,250,353,562 ack=2,732,711,061 win=64,240 | ACK
+TCP | 43288 -> 8080 | seq=136,914,468 ack=1,188,048,768 win=64,240 | ACK
 <no payload>
 
 <no reply>
-
-================================================================================
-
- ==== Packet received ====
-00:00:02.957
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+[w1 #4 19:16:28.785] packet received
 IPv4 | 46 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
-TCP | 53666 -> 8080 | seq=1,250,353,562 ack=2,732,711,061 win=64,240 | ACK
+TCP | 43288 -> 8080 | seq=136,914,468 ack=1,188,048,768 win=64,240 | ACK
 6-byte UTF-8 payload: hello\n
 
- ==== Packet sent ====
-00:00:02.957
+[w1 #5 19:16:28.785] packet sent
 IPv4 | 46 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
-TCP | 8080 -> 53666 | seq=2,732,711,061 ack=1,250,353,568 win=65,535 | ACK
+TCP | 8080 -> 43288 | seq=1,188,048,768 ack=136,914,474 win=65,535 | ACK
 6-byte UTF-8 payload: hello\n
-
-================================================================================
-
- ==== Packet received ====
-00:00:02.957
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+[w1 #6 19:16:28.785] packet received
 IPv4 | 40 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
-TCP | 53666 -> 8080 | seq=1,250,353,568 ack=2,732,711,067 win=64,234 | ACK
+TCP | 43288 -> 8080 | seq=136,914,474 ack=1,188,048,774 win=64,234 | ACK
 <no payload>
 
 <no reply>
-
-================================================================================
-
- ==== Packet received ====
-00:00:04.306
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+[w1 #7 19:16:30.634] packet received
 IPv4 | 46 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
-TCP | 53666 -> 8080 | seq=1,250,353,568 ack=2,732,711,067 win=64,234 | ACK
+TCP | 43288 -> 8080 | seq=136,914,474 ack=1,188,048,774 win=64,234 | ACK
 6-byte UTF-8 payload: world\n
 
- ==== Packet sent ====
-00:00:04.306
+[w1 #8 19:16:30.634] packet sent
 IPv4 | 46 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
-TCP | 8080 -> 53666 | seq=2,732,711,067 ack=1,250,353,574 win=65,535 | ACK
+TCP | 8080 -> 43288 | seq=1,188,048,774 ack=136,914,480 win=65,535 | ACK
 6-byte UTF-8 payload: world\n
-
-================================================================================
-
- ==== Packet received ====
-00:00:04.307
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+[w1 #9 19:16:30.634] packet received
 IPv4 | 40 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
-TCP | 53666 -> 8080 | seq=1,250,353,574 ack=2,732,711,073 win=64,228 | ACK
+TCP | 43288 -> 8080 | seq=136,914,480 ack=1,188,048,780 win=64,228 | ACK
 <no payload>
 
 <no reply>
-
-================================================================================
-
-
-[00:00:06.030] Shutdown signal received, closing established connections...
-
-================================================================================
-
- ==== Packet sent ====
-00:00:06.030
+--------------------------------------------------------------------------------
+^C[w1 19:16:31.922] shutdown signal received, closing 1 connection(s) (Ctrl+C again to abort)
+--------------------------------------------------------------------------------
+[w1 #10 19:16:31.923] packet sent
 IPv4 | 40 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
-TCP | 8080 -> 53666 | seq=2,732,711,073 ack=1,250,353,574 win=65,535 | FIN-ACK
+TCP | 8080 -> 43288 | seq=1,188,048,780 ack=136,914,480 win=65,535 | FIN-ACK
 <no payload>
-
-================================================================================
-
- ==== Packet received ====
-00:00:06.074
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+[w1 #11 19:16:31.967] packet received
 IPv4 | 40 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
-TCP | 53666 -> 8080 | seq=1,250,353,574 ack=2,732,711,074 win=64,227 | ACK
+TCP | 43288 -> 8080 | seq=136,914,480 ack=1,188,048,781 win=64,227 | ACK
 <no payload>
 
 <no reply>
-
-================================================================================
-
- ==== Packet received ====
-00:00:07.321
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+[w1 #12 19:16:33.136] packet received
 IPv4 | 40 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
-TCP | 53666 -> 8080 | seq=1,250,353,574 ack=2,732,711,074 win=64,227 | FIN-ACK
+TCP | 43288 -> 8080 | seq=136,914,480 ack=1,188,048,781 win=64,227 | FIN-ACK
 <no payload>
 
- ==== Packet sent ====
-00:00:07.321
+[w1 #13 19:16:33.136] packet sent
 IPv4 | 40 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
-TCP | 8080 -> 53666 | seq=2,732,711,074 ack=1,250,353,575 win=65,535 | ACK
+TCP | 8080 -> 43288 | seq=1,188,048,781 ack=136,914,481 win=65,535 | ACK
+<no payload>
+--------------------------------------------------------------------------------
+[w1 19:16:33.136] all connections closed within grace period, exiting
+
+Packets sent (excluding retransmissions)    : 5
+Retransmissions                             : 0
+Packets received (excluding errors/ignored) : 8
+Errors/ignored                              : 0
+Total packets sent/received                 : 13
+```
+
+</details>
+
+### Forced Shutdown
+
+In this example, the connection is stuck in FIN-WAIT-2 because the client never sends its FIN, and a second SIGINT forces an ABORT call and immediate exit (which would also happen on grace period expiry).
+
+<details>
+<summary><i>Commands and log (click to expand)</i></summary>
+<br />
+
+Commands (in separate terminals):
+
+```sh
+TYPENET_WORKERS=1 just serve
+just tcp-nc
+```
+
+Server log:
+
+```log
+[w1 11:42:42.275] waiting for packets on TUN device tun0 (Ctrl+C to stop)
+--------------------------------------------------------------------------------
+[w1 #1 11:42:43.947] packet received
+IPv4 | 60 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
+TCP | 55292 -> 8080 | seq=4,163,089,300 ack=0 win=64,240 | SYN
 <no payload>
 
-================================================================================
+[w1 #2 11:42:43.947] packet sent
+IPv4 | 40 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
+TCP | 8080 -> 55292 | seq=2,412,938,489 ack=4,163,089,301 win=65,535 | SYN-ACK
+<no payload>
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+[w1 #3 11:42:43.947] packet received
+IPv4 | 40 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
+TCP | 55292 -> 8080 | seq=4,163,089,301 ack=2,412,938,490 win=64,240 | ACK
+<no payload>
 
+<no reply>
+--------------------------------------------------------------------------------
+^C[w1 11:42:47.057] shutdown signal received, closing 1 connection(s) (Ctrl+C again to abort)
+--------------------------------------------------------------------------------
+[w1 #4 11:42:47.057] packet sent
+IPv4 | 40 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
+TCP | 8080 -> 55292 | seq=2,412,938,490 ack=4,163,089,301 win=65,535 | FIN-ACK
+<no payload>
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+[w1 #5 11:42:47.059] packet received
+IPv4 | 40 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
+TCP | 55292 -> 8080 | seq=4,163,089,301 ack=2,412,938,491 win=64,239 | ACK
+<no payload>
 
-[00:00:07.321] All connections closed within grace period, exiting
+<no reply>
+--------------------------------------------------------------------------------
+^C[w1 11:42:50.325] second shutdown signal received, aborting 1 connection(s) and exiting
+--------------------------------------------------------------------------------
+[w1 #6 11:42:50.325] packet sent
+IPv4 | 40 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
+TCP | 8080 -> 55292 | seq=2,412,938,491 ack=0 win=65,535 | RST
+<no payload>
+--------------------------------------------------------------------------------
+
+Packets sent (excluding retransmissions)    : 3
+Retransmissions                             : 0
+Packets received (excluding errors/ignored) : 3
+Errors/ignored                              : 0
+Total packets sent/received                 : 6
 ```
 
 </details>
@@ -675,301 +733,360 @@ TCP | 8080 -> 53666 | seq=2,732,711,074 ack=1,250,353,575 win=65,535 | ACK
 This example shows the bytes of `Cargo.toml` being echoed through the server instead of simple interactive use.
 
 <details>
-<summary><i>Example log (click to expand)</i></summary>
+<summary><i>Commands and log (click to expand)</i></summary>
 <br />
 
+Commands (in separate terminals):
+
+```sh
+TYPENET_WORKERS=1 TYPENET_LOG_LEVEL=3 just serve
+just text --input-file Cargo.toml
+```
+
+Server log:
+
 ```log
-[00:00:00.000] Waiting for packets on TUN device tun0 (Ctrl+C to stop)
-
-================================================================================
-
- ==== Packet received ====
-00:00:03.974
+[w1 19:25:32.604] waiting for packets on TUN device tun0 (Ctrl+C to stop)
+--------------------------------------------------------------------------------
+[w1 #1 19:25:34.238] packet received
 IPv4 | 60 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
-TCP | 58716 -> 8080 | seq=2,581,556,073 ack=0 win=64,240 | SYN
+TCP | 47418 -> 8080 | seq=2,986,416,968 ack=0 win=64,240 | SYN
 <no payload>
 
- ==== Packet sent ====
-00:00:03.974
+[w1 #2 19:25:34.238] packet sent
 IPv4 | 40 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
-TCP | 8080 -> 58716 | seq=3,071,982,751 ack=2,581,556,074 win=65,535 | SYN-ACK
+TCP | 8080 -> 47418 | seq=4,164,098,592 ack=2,986,416,969 win=65,535 | SYN-ACK
 <no payload>
-
-================================================================================
-
- ==== Packet received ====
-00:00:03.974
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+[w1 #3 19:25:34.238] packet received
 IPv4 | 40 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
-TCP | 58716 -> 8080 | seq=2,581,556,074 ack=3,071,982,752 win=64,240 | ACK
+TCP | 47418 -> 8080 | seq=2,986,416,969 ack=4,164,098,593 win=64,240 | ACK
 <no payload>
 
 <no reply>
-
-================================================================================
-
- ==== Packet received ====
-00:00:03.975
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+[w1 #4 19:25:34.238] packet received
 IPv4 | 576 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
-TCP | 58716 -> 8080 | seq=2,581,556,074 ack=3,071,982,752 win=64,240 | ACK
+TCP | 47418 -> 8080 | seq=2,986,416,969 ack=4,164,098,593 win=64,240 | ACK
 536-byte UTF-8 payload
 
- ==== Packet sent ====
-00:00:03.975
+[w1 #5 19:25:34.238] packet sent
 IPv4 | 576 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
-TCP | 8080 -> 58716 | seq=3,071,982,752 ack=2,581,556,610 win=65,535 | ACK
+TCP | 8080 -> 47418 | seq=4,164,098,593 ack=2,986,417,505 win=65,535 | ACK
 536-byte UTF-8 payload
-
-================================================================================
-
- ==== Packet received ====
-00:00:03.975
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+[w1 #6 19:25:34.238] packet received
 IPv4 | 576 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
-TCP | 58716 -> 8080 | seq=2,581,556,610 ack=3,071,982,752 win=64,240 | ACK
+TCP | 47418 -> 8080 | seq=2,986,417,505 ack=4,164,098,593 win=64,240 | ACK
 536-byte UTF-8 payload
 
- ==== Packet sent ====
-00:00:03.975
+[w1 #7 19:25:34.238] packet sent
 IPv4 | 576 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
-TCP | 8080 -> 58716 | seq=3,071,983,288 ack=2,581,557,146 win=65,535 | ACK
+TCP | 8080 -> 47418 | seq=4,164,099,129 ack=2,986,418,041 win=65,535 | ACK
+536-byte UTF-8 payload
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+[w1 #8 19:25:34.238] packet received
+IPv4 | 576 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
+TCP | 47418 -> 8080 | seq=2,986,418,041 ack=4,164,098,593 win=64,240 | ACK
 536-byte UTF-8 payload
 
-================================================================================
+[w1 #9 19:25:34.238] packet sent
+IPv4 | 576 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
+TCP | 8080 -> 47418 | seq=4,164,099,665 ack=2,986,418,577 win=65,535 | ACK
+536-byte UTF-8 payload
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+[w1 #10 19:25:34.238] packet received
+IPv4 | 410 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
+TCP | 47418 -> 8080 | seq=2,986,418,577 ack=4,164,098,593 win=64,240 | ACK
+370-byte UTF-8 payload
 
- ==== Packet received ====
-00:00:03.975
-IPv4 | 320 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
-TCP | 58716 -> 8080 | seq=2,581,557,146 ack=3,071,982,752 win=64,240 | ACK
-280-byte UTF-8 payload
-
- ==== Packet sent ====
-00:00:03.975
-IPv4 | 320 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
-TCP | 8080 -> 58716 | seq=3,071,983,824 ack=2,581,557,426 win=65,535 | ACK
-280-byte UTF-8 payload
-
-================================================================================
-
- ==== Packet received ====
-00:00:03.975
+[w1 #11 19:25:34.238] packet sent
+IPv4 | 410 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
+TCP | 8080 -> 47418 | seq=4,164,100,201 ack=2,986,418,947 win=65,535 | ACK
+370-byte UTF-8 payload
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+[w1 #12 19:25:34.238] packet received
 IPv4 | 40 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
-TCP | 58716 -> 8080 | seq=2,581,557,426 ack=3,071,982,752 win=64,240 | FIN-ACK
+TCP | 47418 -> 8080 | seq=2,986,418,947 ack=4,164,098,593 win=64,240 | FIN-ACK
 <no payload>
 
- ==== Packet sent ====
-00:00:03.975
+[w1 #13 19:25:34.238] packet sent
 IPv4 | 40 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
-TCP | 8080 -> 58716 | seq=3,071,984,104 ack=2,581,557,427 win=65,535 | FIN-ACK
+TCP | 8080 -> 47418 | seq=4,164,100,571 ack=2,986,418,948 win=65,535 | FIN-ACK
 <no payload>
-
-================================================================================
-
- ==== Packet received ====
-00:00:03.975
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+[w1 #14 19:25:34.238] packet received
 IPv4 | 40 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
-TCP | 58716 -> 8080 | seq=2,581,557,427 ack=3,071,983,288 win=63,784 | ACK
+TCP | 47418 -> 8080 | seq=2,986,418,948 ack=4,164,099,129 win=63,784 | ACK
 <no payload>
 
 <no reply>
-
-================================================================================
-
- ==== Packet received ====
-00:00:03.975
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+[w1 #15 19:25:34.238] packet received
 IPv4 | 40 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
-TCP | 58716 -> 8080 | seq=2,581,557,427 ack=3,071,983,824 win=63,784 | ACK
+TCP | 47418 -> 8080 | seq=2,986,418,948 ack=4,164,099,665 win=63,784 | ACK
 <no payload>
 
 <no reply>
-
-================================================================================
-
- ==== Packet received ====
-00:00:03.975
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+[w1 #16 19:25:34.238] packet received
 IPv4 | 40 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
-TCP | 58716 -> 8080 | seq=2,581,557,427 ack=3,071,984,104 win=63,784 | ACK
+TCP | 47418 -> 8080 | seq=2,986,418,948 ack=4,164,100,201 win=63,784 | ACK
 <no payload>
 
 <no reply>
-
-================================================================================
-
- ==== Packet received ====
-00:00:03.975
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+[w1 #17 19:25:34.238] packet received
 IPv4 | 40 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
-TCP | 58716 -> 8080 | seq=2,581,557,427 ack=3,071,984,105 win=63,784 | ACK
+TCP | 47418 -> 8080 | seq=2,986,418,948 ack=4,164,100,571 win=63,784 | ACK
 <no payload>
 
 <no reply>
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+[w1 #18 19:25:34.239] packet received
+IPv4 | 40 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
+TCP | 47418 -> 8080 | seq=2,986,418,948 ack=4,164,100,572 win=63,784 | ACK
+<no payload>
 
-================================================================================
+<no reply>
+--------------------------------------------------------------------------------
+^C[w1 19:25:35.951] shutdown signal received with no connections to drain, exiting
 
-
-[00:00:07.262] Shutdown signal received with no established connections, exiting
+Packets sent (excluding retransmissions)    : 6
+Retransmissions                             : 0
+Packets received (excluding errors/ignored) : 12
+Errors/ignored                              : 0
+Total packets sent/received                 : 18
 ```
 
 </details>
 
-### Degraded Network Conditions
+### Echoing `Cargo.toml` Under Degraded Network Conditions
 
-This example includes:
+This example shows the stack recovering from several kinds of impairment. Note that the emulated network conditions are extreme and unrealistic, only used so the impairment is visible in a log this short. Numbers in parentheses refer to the `#` packet counter in the log.
 
-- Not letting an out-of-order FIN prematurely close the connection
-- Dropping packets with invalid checksums
-- Retransmitting a segment with exponential backoff until it is acknowledged
+- Packets with invalid IPv4 header checksums or invalid TCP checksums are dropped without a reply (`#3` through `#5`, `#15` through `#17`, and `#19`).
+- With no ACK arriving for the SYN-ACK, the SYN-ACK is retransmitted (`#6`). A later ACK from the client is ahead of the expected sequence number and gets a duplicate ACK showing that no data has arrived yet (`#7` and `#8`), but it still completes the handshake, since the first data segment is echoed right after (`#9` and `#10`).
+- A duplicate segment is recognized as already received and answered with a plain ACK rather than being echoed a second time (`#11` and `#12`).
+- ACK-only segments that arrive ahead of the expected sequence number are still used to acknowledge echoed data, which stops it from being retransmitted any further (`#18` and `#24`).
+- An out-of-order FIN-ACK carrying the last 370 bytes gets a duplicate ACK instead of being echoed (`#20` and `#21`). The client never resends it, yet once the missing segment before it arrives, a single 906-byte echo covers both, showing that the out-of-order data was buffered rather than discarded. The server's own FIN rides in the same segment as that final echo (`#26` and `#27`).
+- Unacknowledged segments are retransmitted with binary exponential backoff, visible in the timestamps as a wait of 1 second followed by 2 seconds (`#14`, `#22`, and `#23`).
 
 <details>
-<summary><i>Example log (click to expand)</i></summary>
+<summary><i>Commands and log (click to expand)</i></summary>
 <br />
 
-<!--
-Commands used here for future reference:
-  just netem --delay 100ms --loss 50% --corrupt 25% --duplicate 50% --reorder 1%
-  just text --input-file Cargo.toml
--->
+Commands (`serve` and `text` in separate terminals):
+
+```sh
+just netem --delay 200ms --loss 25% --corrupt 25% --duplicate 25% --reorder 25%
+TYPENET_WORKERS=1 TYPENET_LOG_LEVEL=3 just serve
+just text --input-file Cargo.toml
+```
+
+Server log:
 
 ```log
-[00:00:00.000] Waiting for packets on TUN device tun0 (Ctrl+C to stop)
-
-================================================================================
-
- ==== Packet received ====
-00:00:01.779
+[w1 14:45:15.825] waiting for packets on TUN device tun0 (Ctrl+C to stop)
+--------------------------------------------------------------------------------
+[w1 #1 14:45:17.063] packet received
 IPv4 | 60 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
-TCP | 45952 -> 8080 | seq=3,407,599,708 ack=0 win=64,240 | SYN
+TCP | 50244 -> 8080 | seq=85,089,930 ack=0 win=64,240 | SYN
 <no payload>
 
- ==== Packet sent ====
-00:00:01.780
+[w1 #2 14:45:17.063] packet sent
 IPv4 | 40 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
-TCP | 8080 -> 45952 | seq=948,924,240 ack=3,407,599,709 win=65,535 | SYN-ACK
+TCP | 8080 -> 50244 | seq=219,273,368 ack=85,089,931 win=65,535 | SYN-ACK
 <no payload>
-
-================================================================================
-
- ==== Packet received ====
-00:00:01.864
-IPv4 | 576 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
-TCP | 45952 -> 8080 | seq=3,407,599,709 ack=948,924,241 win=64,240 | ACK
-536-byte UTF-8 payload
-
- ==== Packet sent ====
-00:00:01.864
-IPv4 | 576 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
-TCP | 8080 -> 45952 | seq=948,924,241 ack=3,407,600,245 win=65,535 | ACK
-536-byte UTF-8 payload
-
-================================================================================
-
- ==== Packet received ====
-00:00:01.864
-IPv4 | 576 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
-TCP | 45952 -> 8080 | seq=3,407,600,245 ack=948,924,241 win=64,240 | ACK
-536-byte UTF-8 payload
-
- ==== Packet sent ====
-00:00:01.864
-IPv4 | 576 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
-TCP | 8080 -> 45952 | seq=948,924,777 ack=3,407,600,781 win=65,535 | ACK
-536-byte UTF-8 payload
-
-================================================================================
-
- ==== Packet received ====
-00:00:01.872
-IPv4 | 40 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
-TCP | 45952 -> 8080 | seq=3,407,601,061 ack=948,924,241 win=64,240 | FIN-ACK
-<no payload>
-
- ==== Packet sent ====
-00:00:01.872
+--------------------------------------------------------------------------------
+[w1 #3 14:45:17.063] skipping packet: invalid IPv4 header checksum
+[w1 #4 14:45:17.469] skipping packet: invalid IPv4 header checksum
+[w1 #5 14:45:17.469] skipping packet: invalid IPv4 header checksum
+--------------------------------------------------------------------------------
+[w1 #6 14:45:18.067] packet sent (retransmission)
 IPv4 | 40 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
-TCP | 8080 -> 45952 | seq=948,925,313 ack=3,407,600,781 win=65,535 | ACK
+TCP | 8080 -> 50244 | seq=219,273,368 ack=85,089,931 win=65,535 | SYN-ACK
+<no payload>
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+[w1 #7 14:45:18.478] packet received
+IPv4 | 40 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
+TCP | 50244 -> 8080 | seq=85,091,910 ack=219,273,369 win=64,240 | ACK
 <no payload>
 
-================================================================================
+[w1 #8 14:45:18.478] packet sent
+IPv4 | 40 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
+TCP | 8080 -> 50244 | seq=219,273,369 ack=85,089,931 win=65,535 | ACK
+<no payload>
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+[w1 #9 14:45:18.699] packet received
+IPv4 | 576 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
+TCP | 50244 -> 8080 | seq=85,089,931 ack=219,273,369 win=64,240 | ACK
+536-byte UTF-8 payload
 
-[00:00:01.933] Skipping packet: Invalid TCP checksum
+[w1 #10 14:45:18.699] packet sent
+IPv4 | 576 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
+TCP | 8080 -> 50244 | seq=219,273,369 ack=85,090,467 win=65,535 | ACK
+536-byte UTF-8 payload
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+[w1 #11 14:45:18.699] packet received
+IPv4 | 576 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
+TCP | 50244 -> 8080 | seq=85,089,931 ack=219,273,369 win=64,240 | ACK
+536-byte UTF-8 payload
 
-================================================================================
+[w1 #12 14:45:18.699] packet sent
+IPv4 | 40 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
+TCP | 8080 -> 50244 | seq=219,273,905 ack=85,090,467 win=65,535 | ACK
+<no payload>
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+[w1 #13 14:45:18.904] packet received
+IPv4 | 576 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
+TCP | 50244 -> 8080 | seq=85,090,467 ack=219,273,369 win=64,240 | ACK
+536-byte UTF-8 payload
 
- ==== Packet received ====
-00:00:01.956
+[w1 #14 14:45:18.904] packet sent
+IPv4 | 576 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
+TCP | 8080 -> 50244 | seq=219,273,905 ack=85,091,003 win=65,535 | ACK
+536-byte UTF-8 payload
+--------------------------------------------------------------------------------
+[w1 #15 14:45:18.904] skipping packet: invalid TCP checksum
+[w1 #16 14:45:18.904] skipping packet: invalid TCP checksum
+[w1 #17 14:45:19.109] skipping packet: invalid TCP checksum
+--------------------------------------------------------------------------------
+[w1 #18 14:45:19.109] packet received
 IPv4 | 40 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
-TCP | 45952 -> 8080 | seq=3,407,601,062 ack=948,925,313 win=63,784 | ACK
+TCP | 50244 -> 8080 | seq=85,091,910 ack=219,273,905 win=63,784 | ACK
 <no payload>
 
 <no reply>
+--------------------------------------------------------------------------------
+[w1 #19 14:45:19.109] skipping packet: invalid IPv4 header checksum
+--------------------------------------------------------------------------------
+[w1 #20 14:45:19.314] packet received
+IPv4 | 410 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
+TCP | 50244 -> 8080 | seq=85,091,539 ack=219,273,905 win=63,784 | FIN-ACK
+370-byte UTF-8 payload
 
-================================================================================
-
- ==== Packet received ====
-00:00:01.957
+[w1 #21 14:45:19.314] packet sent
+IPv4 | 40 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
+TCP | 8080 -> 50244 | seq=219,274,441 ack=85,091,003 win=65,535 | ACK
+<no payload>
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+[w1 #22 14:45:19.909] packet sent (retransmission)
+IPv4 | 576 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
+TCP | 8080 -> 50244 | seq=219,273,905 ack=85,091,003 win=65,535 | ACK
+536-byte UTF-8 payload
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+[w1 #23 14:45:21.915] packet sent (retransmission)
+IPv4 | 576 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
+TCP | 8080 -> 50244 | seq=219,273,905 ack=85,091,003 win=65,535 | ACK
+536-byte UTF-8 payload
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+[w1 #24 14:45:22.117] packet received
 IPv4 | 40 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
-TCP | 45952 -> 8080 | seq=3,407,601,062 ack=948,924,777 win=63,784 | ACK
+TCP | 50244 -> 8080 | seq=85,091,910 ack=219,274,441 win=63,784 | ACK
 <no payload>
 
 <no reply>
-
-================================================================================
-
- ==== Packet received ====
-00:00:02.238
-IPv4 | 320 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
-TCP | 45952 -> 8080 | seq=3,407,600,781 ack=948,925,313 win=63,784 | FIN-ACK
-280-byte UTF-8 payload
-
- ==== Packet sent ====
-00:00:02.238
-IPv4 | 320 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
-TCP | 8080 -> 45952 | seq=948,925,313 ack=3,407,601,062 win=65,535 | FIN-ACK
-280-byte UTF-8 payload
-
-================================================================================
-
-[00:00:02.336] Skipping packet: Invalid IPv4 header checksum
-
-================================================================================
-
- ==== Packet sent (retransmission) ====
-00:00:02.742
-IPv4 | 320 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
-TCP | 8080 -> 45952 | seq=948,925,313 ack=3,407,601,062 win=65,535 | FIN-ACK
-280-byte UTF-8 payload
-
-================================================================================
-
- ==== Packet sent (retransmission) ====
-00:00:03.743
-IPv4 | 320 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
-TCP | 8080 -> 45952 | seq=948,925,313 ack=3,407,601,062 win=65,535 | FIN-ACK
-280-byte UTF-8 payload
-
-================================================================================
-
-[00:00:03.909] Skipping packet: Invalid TCP checksum
-
-================================================================================
-
- ==== Packet sent (retransmission) ====
-00:00:05.746
-IPv4 | 320 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
-TCP | 8080 -> 45952 | seq=948,925,313 ack=3,407,601,062 win=65,535 | FIN-ACK
-280-byte UTF-8 payload
-
-================================================================================
-
- ==== Packet received ====
-00:00:05.847
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+[w1 #25 14:45:22.117] packet received
 IPv4 | 40 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
-TCP | 45952 -> 8080 | seq=3,407,601,062 ack=948,925,594 win=63,784 | ACK
+TCP | 50244 -> 8080 | seq=85,091,910 ack=219,274,441 win=63,784 | ACK
 <no payload>
 
 <no reply>
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+[w1 #26 14:45:26.916] packet received
+IPv4 | 576 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
+TCP | 50244 -> 8080 | seq=85,091,003 ack=219,274,441 win=63,784 | ACK
+536-byte UTF-8 payload
 
-================================================================================
+[w1 #27 14:45:26.916] packet sent
+IPv4 | 946 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
+TCP | 8080 -> 50244 | seq=219,274,441 ack=85,091,910 win=65,535 | FIN-ACK
+906-byte UTF-8 payload
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+[w1 #28 14:45:27.921] packet sent (retransmission)
+IPv4 | 946 bytes total | TCP | 10.0.0.2 -> 10.0.0.1
+TCP | 8080 -> 50244 | seq=219,274,441 ack=85,091,910 win=65,535 | FIN-ACK
+906-byte UTF-8 payload
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+[w1 #29 14:45:28.328] packet received
+IPv4 | 40 bytes total | TCP | 10.0.0.1 -> 10.0.0.2
+TCP | 50244 -> 8080 | seq=85,091,910 ack=219,275,348 win=62,877 | ACK
+<no payload>
 
+<no reply>
+--------------------------------------------------------------------------------
+^C[w1 14:45:31.573] shutdown signal received with no connections to drain, exiting
 
-[00:00:09.633] Shutdown signal received with no established connections, exiting
+Packets sent (excluding retransmissions)    : 7
+Retransmissions                             : 4
+Packets received (excluding errors/ignored) : 11
+Errors/ignored                              : 7
+Total packets sent/received                 : 29
+```
+
+</details>
+
+### Echoing a Binary Blob Under Degraded Network Conditions
+
+This example shows the stack sustaining a larger transfer through the heavily impaired `netem-abuse` preset. The log level is set to 1 due to the large number of packets. The summary shows hundreds of retransmissions and over a hundred errored or ignored packets along the way, but the 1 MiB of random bytes still comes back from the server identical to what the client sent.
+
+<details>
+<summary><i>Commands and log (click to expand)</i></summary>
+<br />
+
+Commands (`serve` and `blob` in separate terminals):
+
+```sh
+just netem-abuse
+TYPENET_WORKERS=1 TYPENET_LOG_LEVEL=1 just serve
+just blob
+```
+
+Server log:
+
+```log
+[w1 14:34:15.691] waiting for packets on TUN device tun0 (Ctrl+C to stop)
+^C[w1 14:37:08.370] shutdown signal received with no connections to drain, exiting
+
+Packets sent (excluding retransmissions)    : 2560
+Retransmissions                             : 824
+Packets received (excluding errors/ignored) : 3624
+Errors/ignored                              : 108
+Total packets sent/received                 : 7116
+```
+
+Client output:
+
+```
+real    2m46.151s
+user    0m0.005s
+sys     0m0.017s
+
+1.0M blob echo matched byte for byte
 ```
 
 </details>
