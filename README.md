@@ -384,7 +384,13 @@ just bench
 
 The `checksum` benchmark target compares the production Internet checksum implementation (64-bit and 128-bit integers used as groups of 16-bit lanes) with 16-bit and 32-bit alternatives.
 
+The `checksum_ranging` benchmark group covers inputs ranging from 20 to 131,090 bytes, which crosses the correctness threshold of naive implementations.
+
 ![Checksum Line Chart](img/checksum_line_chart.svg)
+
+The `checksum_small` benchmark group covers inputs ranging from 20 to 1500 bytes, providing a better picture of the expected input sizes in this project, and produces equivalent results.
+
+![Checksum Line Chart (Small Inputs)](img/checksum_line_chart_small_inputs.svg)
 
 ### Load Testing
 
